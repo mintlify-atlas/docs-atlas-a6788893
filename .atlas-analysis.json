@@ -1,0 +1,107 @@
+{
+  "projectType": "framework",
+  "projectName": "MVC PHP",
+  "projectDescription": "A lightweight PHP MVC framework featuring routing, an Eloquent-inspired ORM, middleware, authentication, WebSocket server, and a CLI manager for scaffolding and database operations.",
+  "theme": "palm",
+  "primaryColor": "#4f46e5",
+  "lightColor": "#818cf8",
+  "darkColor": "#3730a3",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "configuration"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/routing",
+              "concepts/controllers",
+              "concepts/models",
+              "concepts/views",
+              "concepts/middleware"
+            ]
+          },
+          {
+            "group": "Database",
+            "pages": [
+              "database/overview",
+              "database/migrations",
+              "database/seeders",
+              "database/query-builder"
+            ]
+          },
+          {
+            "group": "Libraries",
+            "pages": [
+              "libraries/authentication",
+              "libraries/validation",
+              "libraries/http-client",
+              "libraries/socket-server",
+              "libraries/email",
+              "libraries/filesystem"
+            ]
+          },
+          {
+            "group": "CLI",
+            "pages": [
+              "cli/overview",
+              "cli/commands"
+            ]
+          },
+          {
+            "group": "Deployment",
+            "pages": [
+              "deployment/docker",
+              "deployment/server"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "MVC architecture with routing (GET, POST, PUT, DELETE)",
+    "Eloquent-inspired ORM with relationships (HasOne, HasMany, ManyToMany)",
+    "Middleware pipeline with aliases",
+    "Authentication system (DB, PAM, API tokens)",
+    "WebSocket server inspired by Socket.io",
+    "CLI manager for scaffolding controllers, models, migrations, seeders, and more",
+    "Database migrations and seeders",
+    "SCSS compilation support",
+    "Request validation with rules",
+    "Email sending via PHPMailer",
+    "View/template system with components"
+  ],
+  "publicApiSurface": [
+    "Route::get($uri, $action)",
+    "Route::post($uri, $action)",
+    "Route::put($uri, $action)",
+    "Route::delete($uri, $action)",
+    "Route::middleware(...$middlewares)",
+    "Route::group($action)",
+    "Route::name($name)",
+    "Model::find($value)",
+    "Model::all()",
+    "Model::create($row)",
+    "Model::where($column, $value)",
+    "Model::paginate($max, $page)",
+    "Model::search($text)",
+    "Model::with(...$relations)",
+    "Model->save()",
+    "Model->update($row)",
+    "Model->delete()",
+    "DB::table($name)",
+    "DB::execute($sql, $params)",
+    "DB::transaction($params)",
+    "Manager::command($line, $action)",
+    "Manager::call($argv)"
+  ]
+}
