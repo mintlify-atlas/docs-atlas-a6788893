@@ -1,0 +1,157 @@
+---
+title: 'Socket server'
+description: 'Run a WebSocket server using the built-in SocketServer class.'
+---
+
+The `SocketServer` class (`libs/Socket/SocketServer.php`) implements a WebSocket server using PHP's native socket extension. It handles the WebSocket upgrade handshake, message framing (RFC 6455 seal/unseal), and event-based message routing.
+
+## Configuration
+
+The server reads its host and port from `config.env`:
+
+```ini config.env
+SOCKET_HOST=127.0.0.1
+SOCKET_PORT=8080
+```
+
+These values are accessed at construction time via `env('SOCKET_HOST')` and `env('SOCKET_PORT')`.
+
+## Starting the server
+
+Create a standalone PHP script (e.g. `socket.php` in the project root) and run it from the command line.
+
+<Steps>
+  <Step title="Create the server script">
+
+    ```php socket.php
+    <?php
+
+    require_once 'vendor/autoload.php';
+    require_once 'libs/helpers.php';
+
+    use libs\Socket\SocketServer;
+
+    $server = new SocketServer();
+
+    // Register an event listener
+    $server->on('chat', function ($data, $client) use ($server) {
+        // Broadcast the message to all other connected clients
+        $server->emit('chat', $data, $client);
+    });
+
+    // Block and process connections
+    $server->listen();
+    ```
+
+  </Step>
+  <Step title="Run the server">
+
+    ```bash
+    php socket.php
+    ```
+
+    The server prints its address and enters the event loop:
+
+    ```
+    Servidor a activo 127.0.0.1:8080
+    ```
+
+  </Step>
+</Steps>
+
+## API reference
+
+### `new SocketServer()`
+
+The constructor:
+
+1. Reads `SOCKET_HOST` and `SOCKET_PORT` from `config.env`.
+2. Creates a TCP socket (`AF_INET`, `SOCK_STREAM`, `SOL_TCP`).
+3. Sets `SO_REUSEADDR` so the port can be reused immediately after a restart.
+4. Binds to `0.0.0.0` on the configured port and calls `socket_listen()`.
+
+### `on($key, callable $action)`
+
+Registers a listener for messages whose JSON payload contains `"key": "$key"`.
+
+```php
+$server->on('ping', function ($data, $client) use ($server) {
+    $server->emit('pong', json_encode(['status' => 'ok']), $client);
+});
+```
+
+- `$data` — the raw decoded string received from the client
+- `$client` — the socket resource of the sending client
+
+### `emit($key, $message, $client = null)`
+
+Broadcasts a message to all clients subscribed to `$key`. If `$client` is provided, the sending client is excluded (useful for broadcast-to-others patterns).
+
+```php
+// Broadcast to everyone including the sender
+$server->emit('announcement', json_encode(['text' => 'Server restart soon']), null);
+
+// Broadcast to everyone except the sender
+$server->emit('chat', $data, $client);
+```
+
+`emit()` sets the `"key"` property on the JSON payload before sending, so the browser-side listener can route the message correctly.
+
+### `send($key, $client = null)`
+
+Low-level send: writes the most recently set message for `$key` to all connected sockets. Use `emit()` in most cases — it calls `send()` internally after encoding the message.
+
+### `listen()`
+
+Enters the blocking event loop. Uses `socket_select()` with a 10 µs timeout to multiplex all registered channels in a single loop iteration. Incoming WebSocket frames are decoded with `unseal()`, parsed as JSON, and dispatched to the matching `on()` listener.
+
+<Warning>
+  `listen()` never returns. Run the socket server as a separate long-lived process (e.g. via `supervisor` or `systemd`), not inside a web request.
+</Warning>
+
+## Connecting from the browser
+
+```javascript
+const ws = new WebSocket('ws://127.0.0.1:8080');
+
+ws.onopen = () => {
+    ws.send(JSON.stringify({ key: 'chat', message: 'Hello!' }));
+};
+
+ws.onmessage = (event) => {
+    const data = JSON.parse(event.data);
+    if (data.key === 'chat') {
+        console.log('Received:', data.message);
+    }
+};
+```
+
+<Note>
+  The `key` property in the JSON payload is mandatory. The server routes messages by reading `$json->key` and dispatching to the matching `on()` listener.
+</Note>
+
+## Message format
+
+All messages exchanged between the server and clients are JSON objects. The server injects the event `key` into every outbound message:
+
+```json
+{ "key": "chat", "message": "Hello from Jane", "user": 42 }
+```
+
+Incoming messages from the browser must also carry a `key` field so the server can route them to the correct `on()` handler.
+
+## Multiple event channels
+
+Register as many `on()` listeners as needed. Each channel maintains its own client list:
+
+```php
+$server->on('chat', function ($data, $client) use ($server) {
+    $server->emit('chat', $data, $client);
+});
+
+$server->on('notifications', function ($data, $client) use ($server) {
+    $server->emit('notifications', $data);
+});
+
+$server->listen();
+```

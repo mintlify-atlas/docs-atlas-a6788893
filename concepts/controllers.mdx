@@ -1,0 +1,219 @@
+---
+title: Controllers
+description: Group related request-handling logic into controller classes that extend the base Controller.
+---
+
+Controllers group the request-handling logic for a feature into a single class. Every controller extends `app\Controllers\Controller`, which provides a fluent response builder for structured JSON responses.
+
+## Creating a controller
+
+The fastest way to create a controller is with the `php manager` CLI:
+
+```bash
+php manager new controller UserController
+```
+
+This generates `app/Controllers/UserController.php` from the built-in template:
+
+```php
+<?php
+
+namespace app\Controllers;
+
+use app\Controllers\Controller;
+
+class UserController extends Controller
+{
+
+}
+```
+
+Add public methods for each action. Every method receives a `Request` instance.
+
+## Injecting the Request object
+
+The router injects an `libs\HTTP\Request` instance into every controller method automatically. Declare it as the first (and only) parameter.
+
+```php
+use libs\HTTP\Request;
+
+class UserController extends Controller
+{
+    public function show(Request $request)
+    {
+        $id = $request->id; // route parameter {id}
+        // ...
+    }
+}
+```
+
+## Accessing request data
+
+The `Request` object exposes input from all sources through a unified interface.
+
+### Direct property access
+
+Any field — whether from query string, request body, or a route parameter — is accessible as a property:
+
+```php
+$request->name;   // GET ?name=..., POST body, or route {name}
+$request->email;
+```
+
+### Method-scoped access
+
+Use typed accessor methods when you need to read from a specific source:
+
+```php
+$request->get('page');    // query string only
+$request->post('email');  // POST body only
+$request->put('name');    // PUT body only
+$request->input('q');     // any input (merged)
+$request->all();          // all input as array
+```
+
+### Route parameters (VAR)
+
+Route parameters (e.g. `{id}`) are stored as `VAR` type and are also accessible as properties:
+
+```php
+// Route: /users/{id}
+$id = $request->id;
+```
+
+### Other request helpers
+
+```php
+$request->method();          // 'GET', 'POST', etc.
+$request->path();            // '/users/42?foo=bar'
+$request->header('Authorization'); // specific header
+$request->bearerToken();     // Bearer token from Authorization header
+$request->files('avatar');   // uploaded file by field name
+$request->session();         // Session singleton
+$request->cookie();          // Cookie helper
+Request::ip();               // client IP address
+Request::userAgent();        // User-Agent string
+```
+
+## Returning views
+
+Return the result of the `view()` helper to render a template.
+
+```php
+public function index(Request $request)
+{
+    $users = User::all();
+    return view('users.index', ['users' => $users]);
+}
+```
+
+View files are resolved from `resources/views/` (configured in `config/filesystem.php`). Dot notation maps to directory separators, so `'users.index'` renders `resources/views/users/index.html` or `resources/views/users/index.php`.
+
+## Returning JSON responses
+
+### Using the json() helper
+
+Return raw JSON from any controller action with the `json()` global helper:
+
+```php
+public function show(Request $request)
+{
+    $user = User::find($request->id);
+    return json(['user' => $user], 200);
+}
+```
+
+### Using the built-in response builder
+
+The base `Controller` class provides a fluent builder that produces a consistent JSON envelope:
+
+```php
+public function store(Request $request)
+{
+    $user = User::create($request->all());
+
+    return $this
+        ->setCode(201)
+        ->setStatus('success')
+        ->setData($user)
+        ->setMessage('User created')
+        ->response();
+}
+```
+
+The `response()` method returns:
+
+```json
+{
+  "status": "success",
+  "data": { ... },
+  "message": "User created",
+  "errors": [],
+  "meta": null
+}
+```
+
+<Tip>
+Use the fluent builder for API endpoints to keep response shapes consistent across your application.
+</Tip>
+
+### Builder methods
+
+| Method | Default | Description |
+|---|---|---|
+| `setCode($code)` | `200` | HTTP status code |
+| `setStatus($status)` | `'success'` | Top-level status string |
+| `setData($data)` | `null` | Response payload |
+| `setMessage($message)` | `''` | Human-readable message |
+| `setErrors($errors)` | `[]` | Validation or error details |
+| `setMeta($meta)` | `null` | Pagination or extra metadata |
+
+## Attaching middleware
+
+Middleware is applied at the route level, not inside the controller. See [Routing](/concepts/routing) for `.middleware()` usage.
+
+## Full example
+
+```php
+<?php
+
+namespace app\Controllers;
+
+use app\Controllers\Controller;
+use app\Models\User;
+use libs\HTTP\Request;
+
+class UserController extends Controller
+{
+    public function index(Request $request)
+    {
+        $users = User::all();
+        return view('users.index', ['users' => $users]);
+    }
+
+    public function show(Request $request)
+    {
+        $user = User::find($request->id);
+        if (!$user) {
+            return abort(404);
+        }
+        return $this->setData($user)->response();
+    }
+
+    public function store(Request $request)
+    {
+        $user = User::create([
+            'name'  => $request->name,
+            'email' => $request->email,
+        ]);
+        return $this->setCode(201)->setData($user)->response();
+    }
+
+    public function destroy(Request $request)
+    {
+        $user = User::find($request->id);
+        $user->delete();
+        return $this->setMessage('Deleted')->response();
+    }
+}
+```

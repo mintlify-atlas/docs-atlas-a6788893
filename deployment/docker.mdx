@@ -1,0 +1,167 @@
+---
+title: Docker deployment
+description: Build and run MVC PHP inside a Docker container using the included Dockerfile and Apache configuration.
+---
+
+MVC PHP includes a production-ready `Dockerfile` that runs PHP 8.1 with Apache. It is optimised for platforms like Railway but works on any Docker host.
+
+## Dockerfile walkthrough
+
+```dockerfile
+# Dockerfile — deploy with Apache
+
+# 1. Base image: PHP 8.1 bundled with Apache
+FROM php:8.1-apache
+
+# 2. Install system dependencies required by Composer and PHP extensions
+RUN apt-get update && apt-get install -y \
+    curl git unzip \
+    libpng-dev libjpeg-dev libfreetype6-dev libzip-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# 3. Install Composer
+RUN curl -sS https://getcomposer.org/installer | php -- \
+    --install-dir=/usr/local/bin --filename=composer
+
+# 4. Install PHP extensions: GD (images), zip, PDO, and pdo_mysql
+RUN apt-get update && apt-get install -y \
+    libpng-dev libjpeg-dev libfreetype6-dev libzip-dev unzip git \
+    && docker-php-ext-configure gd --with-freetype --with-jpeg \
+    && docker-php-ext-install gd zip pdo pdo_mysql
+
+# 5. Copy all project files into the Apache web root
+COPY . /var/www/html/
+
+# 6. Apply the custom Apache virtual host (points DocumentRoot to /public)
+COPY docker/apache/default.conf /etc/apache2/sites-available/000-default.conf
+
+# 7. Suppress the ServerName warning
+RUN echo "ServerName localhost" >> /etc/apache2/apache2.conf
+
+# 8. Install PHP dependencies
+WORKDIR /var/www/html
+RUN composer install --no-interaction --optimize-autoloader
+
+# 9. Enable mod_rewrite for clean URL routing
+RUN a2enmod rewrite
+
+# 10. Set correct file ownership and permissions
+RUN chown -R www-data:www-data /var/www/html
+RUN chmod -R 775 /var/www/html
+
+# 11. Expose port 80
+EXPOSE 80
+```
+
+### Apache virtual host
+
+The file at `docker/apache/default.conf` configures Apache to serve from `public/` and allows `.htaccess` overrides for URL rewriting:
+
+```apache
+<VirtualHost *:80>
+    DocumentRoot /var/www/html/public
+    ServerName localhost
+
+    <Directory /var/www/html/public>
+        Options Indexes FollowSymLinks
+        AllowOverride All
+        Require all granted
+    </Directory>
+
+    ErrorLog ${APACHE_LOG_DIR}/error.log
+    CustomLog ${APACHE_LOG_DIR}/access.log combined
+</VirtualHost>
+```
+
+## Building the image
+
+Run the following from the project root:
+
+```bash
+docker build -t mvc-php .
+```
+
+This produces an image tagged `mvc-php` with all dependencies installed.
+
+## Running the container
+
+```bash
+docker run -d \
+  --name mvc-php-app \
+  -p 8080:80 \
+  -e APP_NAME=myapp \
+  -e APP_KEY=your_secret_key \
+  -e DB_HOST=your_db_host \
+  -e DB_PORT=3306 \
+  -e DB_USER=root \
+  -e DB_PASSWORD=secret \
+  -e DB_DATABASE=mvc_php \
+  mvc-php
+```
+
+The application will be available at `http://localhost:8080`.
+
+## Environment variables
+
+All configuration is read from `config.env` at runtime. When running in Docker, pass the values as environment variables (they take precedence over the file). The full list of supported variables is:
+
+| Variable | Default | Description |
+|---|---|---|
+| `APP_NAME` | `localhost` | Application name |
+| `APP_KEY` | — | Secret key used for encryption/hashing |
+| `APP_HOST` | `localhost` | Canonical host name |
+| `APP_DEBUG` | `true` | Enable verbose error output (`true` / `false`) |
+| `DB_HOST` | `localhost` | MySQL host |
+| `DB_PORT` | `3306` | MySQL port |
+| `DB_USER` | `root` | MySQL username |
+| `DB_PASSWORD` | — | MySQL password |
+| `DB_DATABASE` | `mvc_php` | MySQL database name |
+| `SOCKET_HOST` | `localhost` | WebSocket server host |
+| `SOCKET_PORT` | `3000` | WebSocket server port |
+| `EMAIL_HOST` | `smtp.gmail.com` | SMTP host |
+| `EMAIL_PORT` | `587` | SMTP port |
+| `EMAIL_USERNAME` | — | SMTP username |
+| `EMAIL_PASSWORD` | — | SMTP password |
+| `EMAIL_FROM` | — | Default sender address |
+
+<Warning>
+Set `APP_DEBUG=false` in production. Debug mode exposes stack traces and internal paths in error responses.
+</Warning>
+
+## Starting hook
+
+The file `docker/99-starting-hook.sh` is included to fix file permissions on mounted volumes:
+
+```bash
+chown -R 33:33 /var/www/html && echo "added permissions to mounted volume"
+```
+
+UID/GID `33` is the `www-data` user inside the container. Run this script if you mount your project directory as a volume and encounter permission errors.
+
+## Running migrations inside the container
+
+After the container is running, execute migrations with:
+
+```bash
+docker exec mvc-php-app php manager migrate
+```
+
+## Production considerations
+
+<Steps>
+  <Step title="Disable debug mode">
+    Set `APP_DEBUG=false` when building or running the container in production.
+  </Step>
+  <Step title="Use a managed database">
+    Point `DB_HOST` at a managed MySQL service (e.g., PlanetScale, Railway MySQL, RDS) instead of a container. Containers are ephemeral — a sidecar database will lose data on restart unless you use a persistent volume.
+  </Step>
+  <Step title="Set a strong APP_KEY">
+    Generate a long random string for `APP_KEY`. This value is used for cryptographic operations.
+  </Step>
+  <Step title="Compile SCSS before building">
+    Run `php manager scss` (or your Sass build step) locally and commit the compiled CSS to `public/css/` before running `docker build`. The container does not install Node or the Sass CLI.
+  </Step>
+  <Step title="Set file permissions">
+    The Dockerfile already runs `chown -R www-data:www-data` and `chmod -R 775`. If you override the image's files with a bind mount, re-run the starting hook (`docker/99-starting-hook.sh`) to restore correct ownership.
+  </Step>
+</Steps>

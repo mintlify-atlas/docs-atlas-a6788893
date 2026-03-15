@@ -1,0 +1,396 @@
+---
+title: Configuration
+description: A complete reference for every configuration option in MVC PHP — from environment variables to per-feature config files.
+---
+
+MVC PHP uses two layers of configuration:
+
+1. **`config.env`** — environment-specific secrets and settings (database credentials, SMTP passwords, etc.).
+2. **`config/*.php`** — PHP files that read from `config.env` via the `env()` helper and expose structured arrays consumed by the framework.
+
+<Note>The `config.env` file is loaded at bootstrap time by `libs/helpers.php`. It is not a standard `.env` file — do not use quotes around values.</Note>
+
+## Environment file (`config.env`)
+
+Copy `config.env.example` to `config.env` and edit the values before starting the application.
+
+```ini
+APP_NAME=localhost
+APP_KEY=SOY_UNA_KEY
+APP_HOST=localhost
+APP_DEBUG=true
+
+DB_HOST=localhost
+DB_PORT=3306
+DB_USER=root
+DB_PASSWORD=
+DB_DATABASE=mvc_php
+
+SOCKET_HOST=localhost
+SOCKET_PORT=3000
+
+EMAIL_HOST=smtp.gmail.com
+EMAIL_PORT=587
+EMAIL_USERNAME=
+EMAIL_PASSWORD=
+EMAIL_FROM=
+```
+
+### All environment variables
+
+| Variable | Default | Description |
+|---|---|---|
+| `APP_NAME` | `localhost` | Human-readable application name. |
+| `APP_KEY` | — | Secret key used for signing/hashing. Set a long random string. |
+| `APP_HOST` | — | Public hostname of the application (read by `config/app.php`). |
+| `APP_DEBUG` | `true` | Show detailed error output. Set to `false` in production. |
+| `APP_LOCALE` | `es` | Default locale used by the translation helper `__()`. |
+| `APP_TIMEZONE` | `America/Mexico_City` | PHP timezone identifier. |
+| `FAKER_LOCALE` | `es_ES` | FakerPHP locale for seeder factories. |
+| `DB_HOST` | `localhost` | MySQL server hostname. |
+| `DB_PORT` | `3306` | MySQL server port. |
+| `DB_USER` | `root` | MySQL username. |
+| `DB_PASSWORD` | — | MySQL password. |
+| `DB_DATABASE` | `mvc_php` | Name of the database to connect to. |
+| `SOCKET_HOST` | `localhost` | Hostname for the WebSocket server. |
+| `SOCKET_PORT` | `3000` | Port for the WebSocket server. |
+| `EMAIL_HOST` | `smtp.gmail.com` | SMTP server hostname. |
+| `EMAIL_PORT` | `587` | SMTP server port. |
+| `EMAIL_USERNAME` | — | SMTP account username / email address. |
+| `EMAIL_PASSWORD` | — | SMTP account password or app password. |
+| `EMAIL_FROM` | — | Sender address used in outgoing emails. |
+| `SESSION_DRIVER` | `database` | Session storage driver (`database` or `file`). |
+| `SESSION_ENCRYPT` | `false` | Encrypt session data at rest. |
+| `SESSION_TABLE` | `session` | Database table name when using the `database` driver. |
+| `SESSION_COOKIE_NAME` | `SESSION_PHP` | Name of the session cookie. |
+| `SESSION_COOKIE_LIFETIME` | `120` | Cookie lifetime in minutes. |
+| `SESSION_COOKIE_PATH` | `/` | Path attribute for the session cookie. |
+| `SESSION_COOKIE_DOMAIN` | `null` | Domain attribute for the session cookie. |
+| `SESSION_COOKIE_SECURE` | `false` | Transmit the cookie over HTTPS only. |
+| `SESSION_COOKIE_HTTPONLY` | `true` | Prevent JavaScript access to the cookie. |
+| `SESSION_COOKIE_SAMESITE` | `Lax` | SameSite policy (`Strict`, `Lax`, or `None`). |
+
+---
+
+## Config files
+
+<AccordionGroup>
+  <Accordion title="config/app.php — Application">
+    Controls core application behaviour.
+
+    ```php
+    return [
+        'debug'        => (bool) env('APP_DEBUG', true),
+        'host'         => env('APP_HOST'),
+        'key'          => env('APP_KEY'),
+        'locale'       => env('APP_LOCALE', 'es'),
+        'faker_locale' => env('FAKER_LOCALE', 'es_ES'),
+        'timezone'     => env('APP_TIMEZONE', 'America/Mexico_City'),
+    ];
+    ```
+
+    | Key | Env variable | Default | Description |
+    |---|---|---|---|
+    | `debug` | `APP_DEBUG` | `true` | Enable detailed error output. Cast to `bool`. |
+    | `host` | `APP_HOST` | — | Public hostname of the application. |
+    | `key` | `APP_KEY` | — | Application secret key. |
+    | `locale` | `APP_LOCALE` | `es` | Default locale for `__()` translations. |
+    | `faker_locale` | `FAKER_LOCALE` | `es_ES` | Locale passed to FakerPHP in seeders. |
+    | `timezone` | `APP_TIMEZONE` | `America/Mexico_City` | PHP timezone set at boot. |
+
+    Read a value in your code with:
+
+    ```php
+    use libs\Config;
+
+    $debug = Config::app('debug');
+    ```
+  </Accordion>
+
+  <Accordion title="config/database.php — Database">
+    MySQL connection settings used by the ORM and migration runner.
+
+    ```php
+    return [
+        'host'     => env('DB_HOST'),
+        'user'     => env('DB_USER'),
+        'password' => env('DB_PASSWORD'),
+        'database' => env('DB_DATABASE'),
+        'port'     => env('DB_PORT'),
+        'engine'   => 'InnoDB',
+        'charset'  => 'utf8mb4',
+    ];
+    ```
+
+    | Key | Env variable | Default | Description |
+    |---|---|---|---|
+    | `host` | `DB_HOST` | — | MySQL server hostname. |
+    | `user` | `DB_USER` | — | MySQL username. |
+    | `password` | `DB_PASSWORD` | — | MySQL password. |
+    | `database` | `DB_DATABASE` | — | Database name. |
+    | `port` | `DB_PORT` | — | MySQL port (typically `3306`). |
+    | `engine` | — | `InnoDB` | Table storage engine used when creating tables. |
+    | `charset` | — | `utf8mb4` | Default character set for all connections. |
+
+    <Note>`engine` and `charset` are hardcoded in the config file. Change them directly in `config/database.php` if needed.</Note>
+  </Accordion>
+
+  <Accordion title="config/auth.php — Authentication">
+    Configures the authentication guards and session key names.
+
+    ```php
+    return [
+        'web' => [
+            'driver' => 'session',
+            'model'  => app\Models\User::class,
+        ],
+
+        'api' => [
+            'driver' => 'token',
+            'model'  => app\Models\User::class,
+        ],
+
+        'session' => [
+            'id_user'        => 'auth',
+            'remember_token' => 'token',
+        ],
+
+        'pam_auth' => false,
+    ];
+    ```
+
+    | Key | Description |
+    |---|---|
+    | `web.driver` | Guard driver for browser sessions. Value: `session`. |
+    | `web.model` | Eloquent model class used for web authentication. |
+    | `api.driver` | Guard driver for API requests. Value: `token`. |
+    | `api.model` | Eloquent model class used for API authentication. |
+    | `session.id_user` | Session key that stores the authenticated user's ID. |
+    | `session.remember_token` | Session key that stores the remember-me token. |
+    | `pam_auth` | Set to `true` to enable PAM (Pluggable Authentication Modules) authentication. |
+  </Accordion>
+
+  <Accordion title="config/email.php — Email (SMTP)">
+    SMTP settings passed to PHPMailer.
+
+    ```php
+    return [
+        'host'     => env('EMAIL_HOST'),
+        'port'     => env('EMAIL_PORT'),
+        'username' => env('EMAIL_USERNAME'),
+        'password' => env('EMAIL_PASSWORD'),
+        'from'     => env('EMAIL_FROM'),
+    ];
+    ```
+
+    | Key | Env variable | Description |
+    |---|---|---|
+    | `host` | `EMAIL_HOST` | SMTP server hostname (e.g., `smtp.gmail.com`). |
+    | `port` | `EMAIL_PORT` | SMTP port (e.g., `587` for STARTTLS, `465` for SSL). |
+    | `username` | `EMAIL_USERNAME` | SMTP login username, usually your full email address. |
+    | `password` | `EMAIL_PASSWORD` | SMTP password or app-specific password. |
+    | `from` | `EMAIL_FROM` | The "From" address used in all outgoing messages. |
+
+    <Tip>When using Gmail, generate an [App Password](https://support.google.com/accounts/answer/185833) instead of your account password and set `EMAIL_PORT=587`.</Tip>
+  </Accordion>
+
+  <Accordion title="config/session.php — Session">
+    Controls how PHP sessions are stored and how the session cookie behaves.
+
+    ```php
+    return [
+        'driver'  => env('SESSION_DRIVER', 'database'),
+        'encrypt' => env('SESSION_ENCRYPT', false),
+
+        'file' => [
+            'path' => env('SESSION_PATH', storagePath('framework/sessions')),
+        ],
+
+        'database' => [
+            'table' => env('SESSION_TABLE', 'session'),
+        ],
+
+        'cookie' => [
+            'name'     => env('SESSION_COOKIE_NAME', 'SESSION_PHP'),
+            'lifetime' => env('SESSION_COOKIE_LIFETIME', 120),
+            'path'     => env('SESSION_COOKIE_PATH', '/'),
+            'domain'   => env('SESSION_COOKIE_DOMAIN', null),
+            'secure'   => env('SESSION_COOKIE_SECURE', false),
+            'httponly' => env('SESSION_COOKIE_HTTPONLY', true),
+            'samesite' => env('SESSION_COOKIE_SAMESITE', 'Lax'),
+            'payload'  => [
+                'csrf_token' => '_csrf_token',
+            ],
+        ],
+    ];
+    ```
+
+    **Driver options**
+
+    | Value | Description |
+    |---|---|
+    | `database` | Stores sessions in the table defined by `SESSION_TABLE` (default: `session`). |
+    | `file` | Stores sessions as files under `storage/framework/sessions` (or the path in `SESSION_PATH`). |
+
+    **Cookie options**
+
+    | Key | Env variable | Default | Description |
+    |---|---|---|---|
+    | `name` | `SESSION_COOKIE_NAME` | `SESSION_PHP` | Cookie name sent to the browser. |
+    | `lifetime` | `SESSION_COOKIE_LIFETIME` | `120` | Cookie expiry in minutes. |
+    | `path` | `SESSION_COOKIE_PATH` | `/` | URL path scope for the cookie. |
+    | `domain` | `SESSION_COOKIE_DOMAIN` | `null` | Domain scope. `null` defaults to the current host. |
+    | `secure` | `SESSION_COOKIE_SECURE` | `false` | When `true`, only sent over HTTPS. |
+    | `httponly` | `SESSION_COOKIE_HTTPONLY` | `true` | Blocks JavaScript access via `document.cookie`. |
+    | `samesite` | `SESSION_COOKIE_SAMESITE` | `Lax` | CSRF protection policy: `Strict`, `Lax`, or `None`. |
+    | `payload.csrf_token` | — | `_csrf_token` | Session key used to store the CSRF token. |
+  </Accordion>
+
+  <Accordion title="config/filesystem.php — Filesystem paths">
+    Defines path aliases used throughout the framework. All paths are relative to the project root.
+
+    ```php
+    return [
+        'storage' => [
+            'path'       => 'storage',
+            'app'        => 'storage/app',
+            'public'     => 'storage/app/public',
+            'files'      => 'storage/app/files',
+            'nagios-cfg' => 'storage/app/nagios/cfg',
+            'qr'         => 'storage/app/qr',
+        ],
+
+        'public' => [
+            'path' => 'public',
+            'url'  => url() . 'public',
+        ],
+
+        'database' => [
+            'path'       => 'database',
+            'migrations' => 'database/migrations',
+            'seeders'    => 'database/seeders',
+        ],
+
+        'routes'      => ['path' => 'routes'],
+        'controllers' => ['path' => 'app/Controllers'],
+        'models'      => ['path' => 'app/Models'],
+        'middlewares' => ['path' => 'app/Middlewares'],
+        'services'    => ['path' => 'app/Services'],
+        'validators'  => ['path' => 'app/Validators'],
+        'components'  => ['path' => 'app/Components'],
+
+        'lang'  => ['path' => 'resources/lang'],
+
+        'scss' => [
+            'path_input'  => 'resources/scss',
+            'path_output' => 'public/css',
+            'file_output' => 'css/{name}',
+        ],
+
+        'views' => [
+            'path'  => 'resources/views',
+            'cache' => 'storage/framework/views',
+        ],
+
+        'logs' => [
+            'path' => 'storage/logs',
+            'file' => 'storage/logs/app.log',
+            'channels' => [
+                'info'      => ['path' => 'storage/logs/info'],
+                'error'     => ['path' => 'storage/logs/error'],
+                'warning'   => ['path' => 'storage/logs/warning'],
+                'debug'     => ['path' => 'storage/logs/debug'],
+                'notice'    => ['path' => 'storage/logs/notice'],
+                'critical'  => ['path' => 'storage/logs/critical'],
+                'alert'     => ['path' => 'storage/logs/alert'],
+                'emergency' => ['path' => 'storage/logs/emergency'],
+            ],
+        ],
+
+        'cache' => [
+            'path' => 'storage/framework/cache',
+            'file' => 'storage/framework/cache/files.json',
+        ],
+
+        'create' => [
+            'files' => [
+                [
+                    'path'    => 'config.env',
+                    'content' => file_get_contents('config.env.example'),
+                ],
+            ],
+        ],
+    ];
+    ```
+
+    | Key | Default path | Description |
+    |---|---|---|
+    | `storage.path` | `storage` | Root storage directory. |
+    | `storage.app` | `storage/app` | Application file storage. |
+    | `storage.public` | `storage/app/public` | Publicly accessible uploads. |
+    | `storage.files` | `storage/app/files` | General file storage. |
+    | `storage.qr` | `storage/app/qr` | Generated QR code images. |
+    | `public.path` | `public` | Web root directory. |
+    | `database.migrations` | `database/migrations` | Migration file location. |
+    | `database.seeders` | `database/seeders` | Seeder file location. |
+    | `views.path` | `resources/views` | View template directory. |
+    | `views.cache` | `storage/framework/views` | Compiled view cache directory. |
+    | `logs.file` | `storage/logs/app.log` | Default log file. |
+    | `cache.file` | `storage/framework/cache/files.json` | File cache index. |
+    | `create.files` | — | Files to create on `php manager create`. Defaults to copying `config.env.example` → `config.env`. |
+
+    Retrieve a path in your code with:
+
+    ```php
+    use libs\Config;
+
+    $migrationsPath = Config::filesystem('database.migrations');
+    ```
+  </Accordion>
+
+  <Accordion title="config/system.php — System">
+    Exposes system-level information detected at runtime.
+
+    ```php
+    return [
+        'PHP_OS' => strtoupper(substr(PHP_OS, 0, 3)),
+    ];
+    ```
+
+    | Key | Value | Description |
+    |---|---|---|
+    | `PHP_OS` | e.g., `LIN`, `WIN`, `DAR` | The first three characters of `PHP_OS`, uppercased. Used internally to detect the host operating system. |
+
+    <Note>This value is computed at runtime from PHP's `PHP_OS` constant. You do not set it manually.</Note>
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Reading config values
+
+The `Config` class provides static accessors for each config file:
+
+```php
+use libs\Config;
+
+// config/app.php
+$debug    = Config::app('debug');
+$timezone = Config::app('timezone');
+
+// config/database.php
+$dbHost = Config::database('host');
+
+// config/filesystem.php
+$viewsPath = Config::filesystem('views.path');
+
+// config/auth.php
+$webDriver = Config::auth('web.driver');
+```
+
+The global `env()` helper reads directly from `config.env` without going through the config files:
+
+```php
+$appName = env('APP_NAME');
+$debug   = env('APP_DEBUG', false); // second argument is the default
+```

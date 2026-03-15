@@ -1,0 +1,237 @@
+---
+title: 'Filesystem'
+description: 'Path configuration, file uploads, storage retrieval, SCSS compilation, and low-level file access.'
+---
+
+MVC PHP centralises all path definitions in `config/filesystem.php`. The framework components read from this config at runtime; your application code can access any path via `Config::filesystem()` or the `filesystem()` helper.
+
+## Path configuration
+
+```php config/filesystem.php
+<?php
+
+return [
+
+    'storage' => [
+        'path'   => 'storage',
+        'app'    => 'storage/app',
+        'public' => 'storage/app/public',
+        'files'  => 'storage/app/files',
+        'qr'     => 'storage/app/qr',
+    ],
+
+    'public' => [
+        'path' => 'public',
+        'url'  => url() . 'public',
+    ],
+
+    'database' => [
+        'path'       => 'database',
+        'migrations' => 'database/migrations',
+        'seeders'    => 'database/seeders',
+    ],
+
+    'views' => [
+        'path'  => 'resources/views',
+        'cache' => 'storage/framework/views',
+    ],
+
+    'scss' => [
+        'path_input'  => 'resources/scss',
+        'path_output' => 'public/css',
+        'file_output' => 'css/{name}',
+    ],
+
+    'logs' => [
+        'path' => 'storage/logs',
+        'file' => 'storage/logs/app.log',
+        // channels: info, error, warning, debug, notice, critical, alert, emergency
+    ],
+
+    'cache' => [
+        'path' => 'storage/framework/cache',
+        'file' => 'storage/framework/cache/files.json',
+    ],
+
+];
+```
+
+### Reading paths in code
+
+```php
+use libs\Config;
+
+// Using the Config facade
+$storagePath = Config::filesystem('storage.app');
+// => 'storage/app'
+
+// Using the global helper
+$migrationsPath = filesystem('database.migrations');
+// => 'database/migrations'
+
+// Using the storagePath() helper (appends to storage root)
+$fullPath = storagePath('app/files/report.pdf');
+// => 'storage/app/files/report.pdf'
+```
+
+## Uploading files with `Storage`
+
+The `Storage` class (`libs/Middle/Storage.php`) is a singleton that handles secure file uploads. It stores files in a two-character hash-prefixed sub-directory to avoid large flat directories, records metadata in the `uploader_file` table, and optionally compresses images or encrypts files at rest.
+
+### Basic upload
+
+```php
+use Libs\Middle\Storage;
+
+// $request->files('avatar') returns $_FILES['avatar']
+$uploaded = Storage::upload($request->files('avatar'), 'files');
+
+if ($uploaded === null) {
+    return response()->json(['error' => 'Upload failed'], 500);
+}
+
+// $uploaded is an UploaderFile model instance
+echo $uploaded->hash;          // SHA-1 hash used as filename
+echo $uploaded->ext;           // file extension
+echo $uploaded->original_name; // original filename from the browser
+echo $uploaded->name();        // hash.ext — the filename on disk
+```
+
+The second argument to `upload()` is a disk key from `config/filesystem.php` under `storage.*`. The default keys are `app`, `public`, `files`, and `qr`.
+
+### Image compression
+
+```php
+// Compress images to 70% quality (default level)
+Storage::compressImage(true)->upload($request->files('photo'), 'public');
+
+// Custom quality level (0–100)
+Storage::compressImage(true, 85)->upload($request->files('photo'), 'public');
+```
+
+<Note>
+  Image compression uses `Intervention\Image`. Only files with a MIME type beginning with `image/` are compressed.
+</Note>
+
+### Encrypted uploads
+
+```php
+// Encrypt with the application key from config/app.php
+Storage::encrypt()->upload($request->files('document'), 'files');
+
+// Encrypt with a custom key
+Storage::encrypt('my-secret-key')->upload($request->files('document'), 'files');
+```
+
+### Retrieving a file
+
+```php
+// Retrieve and stream a file by its hash
+Storage::getByHash($uploaded->hash);
+// Sends the file as an HTTP download and calls exit()
+
+// Retrieve with explicit path and disk
+Storage::get($uploaded->name(), 'files');
+
+// Force a browser download instead of inline display
+Storage::download()->getByHash($uploaded->hash);
+```
+
+### Deleting a file
+
+```php
+// Delete by hash (removes DB record and file on disk)
+Storage::deleteHash($uploaded->hash);
+
+// Delete by filename and disk
+Storage::delete($uploaded->name(), 'files');
+```
+
+## The `File` class
+
+`libs/Middle/File.php` provides a low-level object-oriented wrapper around PHP's `fopen`/`fread`/`fwrite` family.
+
+```php
+use libs\Middle\File;
+
+// Open for reading and writing (mode defaults to 'r+')
+$file = new File('storage/app/data.txt');
+
+$contents = $file->read();       // read entire file
+$file->write('new content');     // truncate and write
+$file->append(' more content');  // append without truncating
+$file->copy('storage/app/backup.txt');
+$file->close();
+
+// Read line by line
+$file = new File('storage/logs/app.log', 'r');
+while ($line = $file->readLine()) {
+    // process $line
+}
+$file->close();
+
+// Static existence check
+if (File::exists('storage/app/data.txt')) {
+    // ...
+}
+```
+
+| Method | Description |
+|---|---|
+| `read()` | Read the full file contents |
+| `readLine()` | Read one line (`fgets`) |
+| `write($data)` | Truncate and write |
+| `append($data)` | Append to end of file |
+| `copy($path)` | Copy to another path |
+| `close()` | Close the file handle |
+| `getPath()` | Return the file path |
+| `getDir()` | Return the directory |
+| `getName()` | Return the base filename |
+| `getExt()` | Return the file extension |
+| `getStats()` | Return `fstat()` result |
+
+## SCSS compilation
+
+The manager CLI compiles SCSS to CSS using the `sass` binary. Source files live in `resources/scss/` and output goes to `public/css/`.
+
+```bash
+# Watch and recompile on change
+php manager scss
+```
+
+This runs:
+
+```bash
+sass --watch resources/scss:public/css
+```
+
+Path configuration is defined in `config/filesystem.php` under the `scss` key:
+
+| Key | Default | Description |
+|---|---|---|
+| `scss.path_input` | `resources/scss` | Source SCSS directory |
+| `scss.path_output` | `public/css` | Compiled CSS output directory |
+| `scss.file_output` | `css/{name}` | URL path pattern for compiled files |
+
+## Auto-creating files on deploy
+
+`config/filesystem.php` has a `create` section used by `php manager create` to bootstrap the application's required files:
+
+```php
+'create' => [
+    'files' => [
+        [
+            'path'    => 'config.env',
+            'content' => file_get_contents('config.env.example'),
+        ],
+    ],
+],
+```
+
+Run this once after cloning the repository:
+
+```bash
+php manager create
+```
+
+This copies `config.env.example` to `config.env` if it does not already exist. Add entries to the `files` or `folders` arrays to create any other required directories and seed files automatically.

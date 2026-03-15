@@ -1,0 +1,420 @@
+---
+title: "Query Builder"
+description: "Build and execute SQL queries using a fluent PHP API without writing raw SQL."
+---
+
+The query builder is provided by the `Table` class, accessed via `DB::table($name)`. Every method returns `$this` (the `Table` instance) so calls can be chained. The builder constructs a parameterised PDO statement when you call a terminal method (`get()`, `first()`, `row()`, `execute()`, etc.).
+
+## Starting a query
+
+```php
+$table = DB::table('user'); // returns a Table instance
+```
+
+If you are working with a [Model](/concepts/models), call query builder methods directly on the model class:
+
+```php
+User::where('active', 1)->get();
+```
+
+---
+
+## SELECT queries
+
+### `select(...$columns)`
+
+Specifies which columns to return. When called with no arguments (or not called at all) the query selects `*`.
+
+```php
+// All columns
+DB::table('user')->select()->get();
+
+// Specific columns
+DB::table('user')->select(['id', 'name', 'email'])->get();
+
+// Comma-separated string
+DB::table('user')->select('id, name, email')->get();
+
+// Raw SQL expression (avoids backtick-quoting)
+DB::table('post')->select([DB::flat('COUNT(*) as total')])->first();
+```
+
+---
+
+## Filtering — WHERE
+
+### `where($column, $operator, $value)` / `where($column, $value)`
+
+Adds a `WHERE` clause. When only two arguments are given the operator defaults to `=`.
+
+```php
+// Equality shorthand
+DB::table('user')->where('id', 1)->first();
+
+// Explicit operator
+DB::table('user')->where('age', '>=', 18)->get();
+
+// Array of conditions (AND-joined)
+DB::table('user')->where(['active' => 1, 'role' => 'admin'])->get();
+
+// Grouped conditions via closure
+DB::table('user')
+    ->where(function ($q) {
+        $q->where('role', 'editor')->or()->where('role', 'admin');
+    })
+    ->get();
+```
+
+### `whereColumn($column, $operator, $otherColumn)` / `whereColumn($column, $otherColumn)`
+
+Compares two columns directly. The right-hand value is wrapped in `DB::flat()` so it is not quoted.
+
+```php
+DB::table('order')
+    ->whereColumn('shipped_at', '>', 'created_at')
+    ->get();
+```
+
+### `whereLike($column, $value)`
+
+Adds a `LIKE` condition.
+
+```php
+DB::table('user')->whereLike('name', '%john%')->get();
+```
+
+### `whereBetween($column, $range)` / `whereNotBetween($column, $range)`
+
+Filters rows where a column is (or is not) within a range.
+
+```php
+DB::table('order')->whereBetween('total', [100, 500])->get();
+DB::table('log')->whereNotBetween('level', [1, 3])->get();
+```
+
+### `whereRaw($sql, $params)`
+
+Injects a raw SQL fragment into the `WHERE` clause.
+
+```php
+DB::table('user')
+    ->whereRaw('YEAR(created_at) = :year', ['year' => 2024])
+    ->get();
+```
+
+### `and()` / `or()`
+
+Insert an explicit `AND` or `OR` operator between conditions.
+
+```php
+DB::table('user')
+    ->where('active', 1)
+    ->and()
+    ->whereLike('email', '%@example.com')
+    ->get();
+
+DB::table('product')
+    ->whereLike('name', '%php%')
+    ->or()
+    ->whereLike('description', '%php%')
+    ->get();
+```
+
+<Note>
+  Consecutive `where()` calls do **not** add a connector automatically. Use `and()` or `or()` between conditions when you need explicit control.
+</Note>
+
+---
+
+## Joins
+
+### `join($table)` / `leftJoin($table)` / `rightJoin($table)` / `innerJoin($table)`
+
+Adds a join clause. Always follow with `on()` or `onColumn()` to specify the join condition.
+
+```php
+DB::table('post')
+    ->select(['post.*', 'user.name as author_name'])
+    ->join('user')
+    ->onColumn('user.id', 'post.user_id')
+    ->get();
+
+DB::table('order')
+    ->leftJoin('customer')
+    ->onColumn('customer.id', 'order.customer_id')
+    ->get();
+```
+
+### `on($column, $operator, $value)` / `on($column, $value)`
+
+Sets the `ON` condition for the most recently added join. Values that are not `Flat` instances are bound as parameters.
+
+```php
+->join('category')->on('category.id', '=', DB::flat('post.category_id'))
+```
+
+### `onColumn($column, $otherColumn)` / `onColumn($column, $operator, $otherColumn)`
+
+Like `on()`, but automatically wraps the right-hand side in `DB::flat()` so it is treated as a column reference, not a literal value.
+
+```php
+->join('user')->onColumn('user.id', 'post.user_id')
+->join('user')->onColumn('user.id', '=', 'post.user_id')
+```
+
+---
+
+## Ordering and limiting
+
+### `orderBy($column, $direction)`
+
+Adds an `ORDER BY` clause. The direction should be `'ASC'` or `'DESC'`.
+
+```php
+DB::table('post')->orderBy('created_at', 'DESC')->get();
+```
+
+### `orderAsc($column)` / `orderDesc($column)`
+
+Shorthands for ascending and descending sort.
+
+```php
+DB::table('user')->orderAsc('name')->get();
+DB::table('post')->orderDesc('published_at')->get();
+```
+
+### `orderByRaw($sql)`
+
+Injects a raw `ORDER BY` expression.
+
+```php
+DB::table('user')->orderByRaw('RAND()')->limit(1)->first();
+```
+
+### `limit($offset, $count)`
+
+Adds a `LIMIT` clause. The first argument is the row offset, the second is the number of rows to return.
+
+```php
+DB::table('post')->limit(0, 10)->get();  // first 10 rows
+DB::table('post')->limit(20, 10)->get(); // rows 21-30
+```
+
+### `pagination($perPage, $page)`
+
+Calculates the correct `LIMIT` offset from a page number. Use this for paginated list endpoints.
+
+```php
+$page = (int) ($_GET['page'] ?? 1);
+DB::table('post')->orderDesc('created_at')->pagination(10, $page)->get();
+```
+
+---
+
+## Grouping
+
+### `group($column)`
+
+Adds a `GROUP BY` clause.
+
+```php
+DB::table('order')
+    ->select([DB::flat('status'), DB::flat('COUNT(*) as count')])
+    ->group('status')
+    ->get();
+```
+
+### `having($column, $operator, $value)` / `having($column, $value)`
+
+Adds a `HAVING` clause. Syntax mirrors `where()`.
+
+```php
+DB::table('order')
+    ->select([DB::flat('user_id'), DB::flat('SUM(total) as revenue')])
+    ->group('user_id')
+    ->having('revenue', '>', 1000)
+    ->get();
+```
+
+---
+
+## Mutations
+
+### `insert($values, $execute = true)`
+
+Inserts one or more rows. Pass an associative array for a single row, or an array of associative arrays for a batch insert.
+
+```php
+// Single row
+DB::table('user')->insert([
+    'name'  => 'Alice',
+    'email' => 'alice@example.com',
+]);
+
+// Batch insert
+DB::table('tag')->insert([
+    ['name' => 'php'],
+    ['name' => 'mvc'],
+    ['name' => 'mysql'],
+]);
+```
+
+When `$execute` is `false`, the builder is configured but not yet executed — useful for chaining further calls before running.
+
+### `update($values)`
+
+Updates columns on the rows matched by the `WHERE` clause. Always pair with `where()` to avoid updating every row.
+
+```php
+DB::table('user')
+    ->where('id', 5)
+    ->update(['name' => 'Bob', 'email' => 'bob@example.com'])
+    ->execute();
+
+// Increment a counter using a raw expression
+DB::table('post')
+    ->where('id', 1)
+    ->update(['views' => DB::flat('views + 1')])
+    ->execute();
+```
+
+### `delete()`
+
+Deletes the rows matched by the `WHERE` clause.
+
+```php
+DB::table('user')->where('id', 99)->delete()->execute();
+```
+
+<Warning>
+  Calling `delete()` without a `where()` will delete every row in the table.
+</Warning>
+
+---
+
+## Terminal methods
+
+These methods finalise and execute the query.
+
+### `get()`
+
+Executes a `SELECT` and returns all matching rows. If a model has been attached via `model()`, each row is hydrated into a model instance.
+
+```php
+$users = DB::table('user')->select()->get(); // array of associative arrays
+
+$users = DB::table('user')->model(new User())->select()->get(); // array of User objects
+```
+
+### `first($callExtras = true)`
+
+Applies `LIMIT 0,1` and returns the first result as an associative array, or as a model instance if `model()` was called. Returns `null` when no row is found.
+
+```php
+$user = DB::table('user')->where('email', 'alice@example.com')->first();
+```
+
+### `row()`
+
+Like `first()`, but always returns a raw associative array regardless of whether a model is attached.
+
+```php
+$row = DB::table('user')->where('id', 1)->row();
+echo $row['name'];
+```
+
+### `rows()`
+
+Returns all matching rows as an array of associative arrays (no model hydration).
+
+```php
+$rows = DB::table('user')->select()->rows();
+```
+
+### `exists()`
+
+Returns `true` if at least one row matches the query.
+
+```php
+$taken = DB::table('user')->where('email', 'alice@example.com')->exists();
+```
+
+### `execute($run = true)`
+
+Builds and executes the query, returning the raw PDO statement. Use this for mutations (`insert`, `update`, `delete`) when you need the statement object, or when `get()`/`first()` are not appropriate.
+
+```php
+$stmt = DB::table('post')->where('user_id', 1)->delete()->execute();
+echo $stmt->rowCount(); // number of deleted rows
+```
+
+When called as `execute(false)` (or via `sql()`), the builder returns an array with `sql` and `params` keys instead of running the query — useful for debugging.
+
+```php
+$debug = DB::table('user')->where('id', 1)->sql();
+// ['sql' => 'SELECT * FROM `user` WHERE `id` = :where_0', 'params' => ['where_0' => 1]]
+```
+
+---
+
+## Attaching a model
+
+### `model($modelInstance)`
+
+Tells the builder to hydrate results into model objects using `setValues()`. Pass an instance of the model class.
+
+```php
+$users = DB::table('user')
+    ->model(new User())
+    ->select()
+    ->where('active', 1)
+    ->get(); // returns User[]
+```
+
+When using a model class directly (via static proxy), `model()` is attached automatically:
+
+```php
+$users = User::where('active', 1)->get(); // same result
+```
+
+---
+
+## Raw SQL values — `DB::flat()`
+
+Use `DB::flat($expression)` anywhere a value is accepted to inject a raw SQL expression without parameter binding or backtick-quoting.
+
+```php
+// Column comparison in ON clause
+->onColumn('user.id', 'post.user_id')  // uses flat internally
+
+// SQL function in SELECT
+->select([DB::flat('COUNT(*) as total')])
+
+// SQL expression in UPDATE
+->update(['score' => DB::flat('score * 2')])
+
+// SQL keyword as DEFAULT in migrations
+$table->add('created_at', 'timestamp')->default(DB::flat('CURRENT_TIMESTAMP'));
+```
+
+<Warning>
+  `DB::flat()` bypasses all escaping. Only pass trusted, hardcoded SQL expressions — never user-supplied values.
+</Warning>
+
+---
+
+## Chaining example
+
+The following query combines most builder features:
+
+```php
+$results = DB::table('post')
+    ->select(['post.id', 'post.title', 'user.name as author'])
+    ->join('user')
+    ->onColumn('user.id', 'post.user_id')
+    ->where('post.status', 1)
+    ->whereLike('post.title', '%php%')
+    ->orderDesc('post.created_at')
+    ->pagination(10, 2)
+    ->get();
+```

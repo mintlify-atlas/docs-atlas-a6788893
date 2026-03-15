@@ -1,0 +1,199 @@
+---
+title: "Migrations"
+description: "Create and manage your database schema using version-controlled migration files."
+---
+
+Migrations are PHP files that describe changes to your database schema. Each migration has an `up()` method that applies the change and a `down()` method that reverses it. The framework tracks which migrations have run in a `migration` table so the same migration is never applied twice.
+
+## Creating a migration
+
+Run the `new migration` command with a descriptive name:
+
+```bash
+php manager new migration CreatePostsTable
+```
+
+This creates a timestamped file in `database/migrations/`:
+
+```
+database/migrations/2024_03_15_120000_CreatePostsTable.php
+```
+
+The file is pre-filled with the migration template:
+
+```php
+<?php
+
+use libs\DB\Migration;
+
+return new class extends Migration {
+
+    /**
+     * Run the migrations.
+     */
+    public function up(): void {
+        $this->table('{name2}', function ($table) {
+            $table->id();
+            $table->timestamps();
+        });
+    }
+
+    /**
+     * Reverse the migrations.
+     */
+    public function down(): void {
+        $this->dropIfExists('{name2}');
+    }
+
+};
+```
+
+<Note>
+  Migrations use anonymous classes returned from the file (`return new class extends Migration`). Do not use named classes.
+</Note>
+
+## Running migrations
+
+<Steps>
+  <Step title="Apply all pending migrations">
+    ```bash
+    php manager migrate
+    ```
+    The framework reads every `.php` file in `database/migrations/` that has not yet been recorded in the `migration` table and calls its `up()` method in filename order.
+  </Step>
+  <Step title="Roll back the last batch">
+    ```bash
+    php manager migrate rollback
+    ```
+    Calls `down()` on every migration in the most recent batch, in reverse order, and removes their records from the `migration` table.
+  </Step>
+</Steps>
+
+## The Schema API
+
+Migrations extend `Migration`, which extends `Schema`. Inside the `up()` closure you receive a `Schema` instance and can call these methods directly on `$this`.
+
+### Table operations
+
+| Method | Description |
+|---|---|
+| `$this->table($name, $closure)` | Create a table (fails if it already exists). |
+| `$this->tableIfNotExists($name, $closure)` | Create a table only if it does not exist. |
+| `$this->drop($name)` | Drop a table (fails if it does not exist). |
+| `$this->dropIfExists($name)` | Drop a table if it exists. |
+
+### Column methods
+
+Inside the closure passed to `table()` or `tableIfNotExists()`, the `$table` argument is the same `Schema` instance. Call column methods on it:
+
+```php
+$this->table('posts', function ($table) {
+    $table->id();                         // bigint PK AUTO_INCREMENT
+    $table->string('title');              // varchar(255)
+    $table->add('body', 'text');          // text
+    $table->add('status', 'tinyint', 1);  // tinyint(1)
+    $table->timestamps();                 // created_at + updated_at
+});
+```
+
+#### Shorthand helpers
+
+| Method | Generates |
+|---|---|
+| `$table->id($name = 'id')` | `bigint` primary key with `AUTO_INCREMENT` |
+| `$table->string($name)` | `varchar(255)` |
+| `$table->timestamps()` | `created_at timestamp` + `updated_at timestamp NULL` |
+| `$table->idForeign($name)` | `bigint` column (for use with `.foreign()`) |
+
+#### `$table->add($name, $type, $size = null)`
+
+Adds any column with an explicit MySQL type:
+
+```php
+$table->add('views',      'int');
+$table->add('price',      'decimal', '10,2');
+$table->add('content',    'longtext');
+$table->add('is_active',  'tinyint', 1);
+$table->add('token',      'varchar', 64);
+$table->add('expires_at', 'datetime');
+```
+
+Because `Schema::__call()` forwards unknown method names to `add()`, you can also call any type name directly as a method:
+
+```php
+$table->text('bio');
+$table->bigint('external_id');
+$table->timestamp('last_login');
+```
+
+### Column modifiers
+
+Every `add()` call returns a `Column` instance. Chain modifiers to customise the column:
+
+| Modifier | Description |
+|---|---|
+| `->nullable()` | Allow `NULL` values. |
+| `->default($value)` | Set a default value. Pass a string or `DB::flat()` for SQL expressions. |
+| `->autoIncrement()` | Add `AUTO_INCREMENT`. |
+| `->comment($text)` | Add a column comment. |
+
+### Index modifiers
+
+| Modifier | Description |
+|---|---|
+| `->primary()` | Add a `PRIMARY KEY` constraint. |
+| `->unique()` | Add a `UNIQUE` constraint. |
+| `->index()` | Add a plain `INDEX`. |
+| `->fullText()` | Add a `FULLTEXT` index. |
+| `->foreign($table, $column)` | Add a `FOREIGN KEY` reference. |
+
+## A full migration example
+
+The following migration creates a `post` table with a foreign key back to the `user` table:
+
+```php database/migrations/2024_03_15_120000_CreatePostsTable.php
+<?php
+
+use libs\DB\Migration;
+use libs\DB\DB;
+
+return new class extends Migration {
+
+    public function up(): void {
+        $this->table('post', function ($table) {
+            $table->id();
+            $table->idForeign('user_id')->foreign('user', 'id');
+            $table->string('title');
+            $table->add('body', 'longtext')->nullable();
+            $table->add('status', 'tinyint', 1)->default(1);
+            $table->add('published_at', 'datetime')->nullable();
+            $table->timestamps();
+        });
+    }
+
+    public function down(): void {
+        $this->dropIfExists('post');
+    }
+
+};
+```
+
+## Altering tables
+
+To add or drop a column on an existing table, create a new migration and use `append()` or `dropColumn()`:
+
+```php
+public function up(): void {
+    $this->append('user', function ($table) {
+        $table->add('avatar', 'varchar', 255)->nullable();
+    });
+}
+
+public function down(): void {
+    $this->dropColumn('user', 'avatar');
+}
+```
+
+<Note>
+  `append()` generates `ALTER TABLE … ADD COLUMN` and `dropColumn()` generates `ALTER TABLE … DROP COLUMN`.
+</Note>

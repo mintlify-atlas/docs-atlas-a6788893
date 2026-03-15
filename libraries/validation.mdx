@@ -1,0 +1,226 @@
+---
+title: 'Validation'
+description: 'Validate incoming data with built-in rules, custom rules, and model-bound validator classes.'
+---
+
+MVC PHP ships a rule-based validation system built around `Validate::make()`. Rules are registered at boot time in `app/Services/RulesService.php` and evaluated by the `Validate` class, which returns a `Validation` result object you can inspect for errors.
+
+## Generating a validator class
+
+Validator classes bind validation rules directly to a model. Generate one with the manager CLI:
+
+```bash
+php manager new validator UserValidator User
+```
+
+This creates `app/Validators/UserValidator.php` using the `Validator.txt` template, extending your `User` model so it has access to `getFillableArray()`.
+
+```php app/Validators/UserValidator.php
+<?php
+
+namespace app\Validators;
+
+use libs\Validator\Validate;
+use app\Models\User;
+
+class UserValidator extends User {
+
+    public function authorize($data, $rule) {
+        $data = array_intersect_key($data, $this->getFillableArray());
+        return Validate::make($data, $this->rules()[$rule]);
+    }
+
+    public function rules() {
+        return [
+            'store' => [
+                // define rules for create
+            ],
+            'update' => [
+                // define rules for update
+            ],
+            'delete' => [
+                // define rules for delete
+            ],
+        ];
+    }
+
+}
+```
+
+<Note>
+  The validator extends the model so that `getFillableArray()` strips any keys not declared in `$fillable`, preventing mass-assignment of unexpected fields.
+</Note>
+
+## Running validation with `Validate::make()`
+
+`Validate::make($values, $rules)` accepts an associative array of input values and an associative array of rule strings. It returns a `Validation` object.
+
+```php
+use libs\Validator\Validate;
+
+$validation = Validate::make($request->all(), [
+    'name'     => 'required|string',
+    'email'    => 'required|email',
+    'password' => 'required|confirmed',
+    'age'      => 'required|integer|between:18,99',
+]);
+
+if ($validation->fails()) {
+    return response()->json(['errors' => $validation->errors()], 422);
+}
+
+$name = $validation->get('name');
+```
+
+Multiple rules for a single field are separated by `|`. Rules that accept parameters use `:` followed by comma-separated values.
+
+## Using a validator class
+
+```php app/Controllers/UserController.php
+use app\Validators\UserValidator;
+
+public function store($request) {
+    $validator = new UserValidator();
+    $validation = $validator->authorize($request->all(), 'store');
+
+    if ($validation->fails()) {
+        return response()->json(['errors' => $validation->errors()], 422);
+    }
+
+    User::create($validation->values());
+    return response()->json(['message' => 'Created'], 201);
+}
+```
+
+## The `Validation` result object
+
+`Validate::make()` always returns a `Validation` instance.
+
+| Method | Return | Description |
+|---|---|---|
+| `fails()` | `bool` | `true` when at least one rule failed |
+| `errors()` | `array` | Associative array of field → error message array |
+| `values()` | `array` | The input array (after `nullable` fields are set to `null`) |
+| `get($key)` | `mixed` | A single validated value by key |
+| `set($key, $value)` | `Validation` | Overwrite a value after validation (chainable) |
+
+```php
+$validation = Validate::make($data, $rules);
+
+if ($validation->fails()) {
+    foreach ($validation->errors() as $field => $messages) {
+        // $messages is an array of error strings
+    }
+}
+
+// Retrieve individual values
+$email = $validation->get('email');
+
+// Modify a value post-validation
+$validation->set('role', 'user');
+
+// Retrieve all values (useful for passing directly to a model)
+$all = $validation->values();
+```
+
+## Built-in rules
+
+The following rules are registered in `app/Services/RulesService.php`.
+
+### Presence
+
+| Rule | Description |
+|---|---|
+| `required` | Field must be present and not empty (`""`, `"null"`, or `null`) |
+| `nullable` | If the field is empty, set it to `null` and skip remaining rules |
+
+### Type
+
+| Rule | Description |
+|---|---|
+| `string` | Value must be a string (`is_string`) |
+| `integer` | Value must pass `FILTER_VALIDATE_INT` |
+| `decimal` | Value must pass `FILTER_VALIDATE_FLOAT` |
+| `number` | Value must be numeric (`is_numeric`) |
+| `array` | Value must be an array (`is_array`) |
+| `boolean` | Value must be a boolean (`is_bool`) |
+| `date` | Value must be parseable by `strtotime()` |
+
+### Size
+
+| Rule | Params | Description |
+|---|---|---|
+| `min` | `min:n` | Value must be `<= n` |
+| `max` | `max:n` | Value must be `>= n` |
+| `between` | `between:min,max` | Value must satisfy `>= min` and `<= max` |
+
+### Format
+
+| Rule | Description |
+|---|---|
+| `email` | Valid email address (`FILTER_VALIDATE_EMAIL`) |
+| `url` | Valid URL (`FILTER_VALIDATE_URL`) |
+| `json` | Valid JSON string |
+| `ip` | Valid IP address (`FILTER_VALIDATE_IP`) |
+| `mask` | Valid subnet mask (e.g. `255.255.255.0`) |
+| `regex` | Matches `regex:/pattern/` — pass the full pattern as a parameter |
+
+### Database
+
+| Rule | Params | Description |
+|---|---|---|
+| `unique` | `unique:ModelClass,field` | Value must not already exist in the model's table |
+| `exists` | `exists:ModelClass,field` | Value must already exist in the model's table |
+
+### Comparison
+
+| Rule | Params | Description |
+|---|---|---|
+| `same` | `same:other_field` | Value must equal the value of `other_field` |
+| `different` | `different:other_field` | Value must not equal the value of `other_field` |
+| `confirmed` | — | Value must equal `{field}_confirmation` in the input |
+| `in` | `in:value` | Value must equal the given parameter |
+
+## Registering custom rules
+
+Add rules in `app/Services/RulesService.php` using `Validator::make($name, $callback)`. The callback signature is:
+
+```
+callback($key, $value, $array, $params): bool
+```
+
+- `$key` — the field name being validated
+- `$value` — the field's value
+- `$array` — the full input array
+- `$params` — array of parameters parsed from the rule string (e.g. `['18', '99']` for `between:18,99`)
+
+```php app/Services/RulesService.php
+use libs\Validator\Validator;
+
+// Inside RulesService::handle():
+
+Validator::make('phone', function ($key, $value, $array, $params) {
+    return preg_match('/^\+?[0-9\s\-]{7,15}$/', $value);
+});
+
+Validator::make('after', function ($key, $value, $array, $params) {
+    // $params[0] is the name of the other field to compare against
+    $other = $array[$params[0]] ?? null;
+    return $other && strtotime($value) > strtotime($other);
+});
+```
+
+Error messages are resolved from the language file at `resources/lang/{locale}/validation.php` using the rule name as the key.
+
+```php resources/lang/en/validation.php
+<?php
+
+return [
+    'phone' => 'The :key field must be a valid phone number.',
+    'after' => 'The :key field must be a date after :0.',
+];
+```
+
+<Tip>
+  `:key` is replaced with the translated attribute name from `resources/lang/{locale}/attributes.php`. Positional parameters from the rule string are substituted as `:0`, `:1`, and so on.
+</Tip>

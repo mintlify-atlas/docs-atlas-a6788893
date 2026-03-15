@@ -1,0 +1,231 @@
+---
+title: Server deployment
+description: Deploy MVC PHP to a standard PHP/Apache or Nginx server, configure the web root, URL rewriting, and environment variables.
+---
+
+You can deploy MVC PHP to any server running PHP 8.1 (or earlier) with Apache or Nginx. The framework's entry point is `public/index.php`, so all traffic must be routed through the `public/` directory.
+
+## Requirements
+
+- PHP ≤ 8.1 with the `pdo`, `pdo_mysql`, `gd`, and `zip` extensions
+- MySQL (or compatible)
+- Apache with `mod_rewrite` **or** Nginx
+- Composer
+- `mysqldump` in `PATH` (only needed for `php manager db export`)
+- Sass CLI (only needed for `php manager scss`)
+
+## Deploying
+
+<Steps>
+  <Step title="Upload your project files">
+    Upload the entire project to your server (e.g., to `/var/www/myapp`). Do **not** expose the project root publicly — only the `public/` subdirectory should be the web root.
+  </Step>
+  <Step title="Install PHP dependencies">
+    ```bash
+    cd /var/www/myapp
+    composer install --no-interaction --optimize-autoloader
+    ```
+  </Step>
+  <Step title="Create the environment file">
+    Copy the example file and fill in your production values:
+
+    ```bash
+    cp config.env.example config.env
+    ```
+
+    Then edit `config.env`:
+
+    ```ini
+    APP_NAME=myapp
+    APP_KEY=your_long_random_secret_key
+    APP_HOST=yourdomain.com
+    APP_DEBUG=false
+
+    DB_HOST=localhost
+    DB_PORT=3306
+    DB_USER=dbuser
+    DB_PASSWORD=dbpassword
+    DB_DATABASE=myapp_db
+
+    SOCKET_HOST=localhost
+    SOCKET_PORT=3000
+
+    EMAIL_HOST=smtp.gmail.com
+    EMAIL_PORT=587
+    EMAIL_USERNAME=
+    EMAIL_PASSWORD=
+    EMAIL_FROM=
+    ```
+
+    <Warning>
+      Set `APP_DEBUG=false` in production. When debug mode is on, the framework exposes internal paths and stack traces in error responses.
+    </Warning>
+  </Step>
+  <Step title="Point the web root to public/">
+    Configure your web server to serve from the `public/` directory. See the Apache and Nginx sections below.
+  </Step>
+  <Step title="Run migrations">
+    ```bash
+    php manager migrate
+    ```
+  </Step>
+  <Step title="Compile SCSS for production">
+    ```bash
+    php manager scss
+    ```
+
+    This runs `sass --watch`, which compiles `resources/scss/` into `public/css/`. Press Ctrl+C once the initial compilation is complete (or run a one-off Sass build instead if you prefer not to use the watcher).
+  </Step>
+  <Step title="Set file permissions">
+    Make the `storage/` directory writable by the web server:
+
+    ```bash
+    chown -R www-data:www-data /var/www/myapp
+    chmod -R 775 /var/www/myapp/storage
+    ```
+  </Step>
+</Steps>
+
+## Apache configuration
+
+Set the `DocumentRoot` to the `public/` subdirectory and enable `AllowOverride All` so the bundled `.htaccess` can activate URL rewriting:
+
+```apache
+<VirtualHost *:80>
+    ServerName yourdomain.com
+    DocumentRoot /var/www/myapp/public
+
+    <Directory /var/www/myapp/public>
+        Options Indexes FollowSymLinks
+        AllowOverride All
+        Require all granted
+    </Directory>
+
+    ErrorLog ${APACHE_LOG_DIR}/error.log
+    CustomLog ${APACHE_LOG_DIR}/access.log combined
+</VirtualHost>
+```
+
+Enable `mod_rewrite` if it is not already active:
+
+```bash
+a2enmod rewrite
+systemctl reload apache2
+```
+
+### .htaccess
+
+The `public/.htaccess` file is included in the repository. It handles authorization headers, strips trailing slashes, and routes all non-file/non-directory requests through `index.php`:
+
+```apache
+<IfModule mod_rewrite.c>
+    <IfModule mod_negotiation.c>
+        Options -MultiViews -Indexes
+    </IfModule>
+
+    RewriteEngine On
+
+    # Preserve the Authorization header
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+    # Remove trailing slashes
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{REQUEST_URI} (.+)/$
+    RewriteRule ^ %1 [L,R=301]
+
+    # Route everything through the front controller
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule ^ index.php [L]
+</IfModule>
+```
+
+This file is already in place — you do not need to create it.
+
+## Nginx configuration
+
+For Nginx, add a `try_files` directive to forward unknown paths to `index.php`, matching the logic in `docker/nginx/default.conf`:
+
+```nginx
+server {
+    listen 80;
+    server_name yourdomain.com;
+    root /var/www/myapp/public;
+    index index.php;
+
+    location @rewrite {
+        rewrite ^/(.+)/$ /$1 permanent;
+        rewrite ^ /index.php last;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.php?$query_string;
+    }
+
+    location ~ \.php$ {
+        fastcgi_pass unix:/run/php/php8.1-fpm.sock;
+        fastcgi_index index.php;
+        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+        include fastcgi_params;
+    }
+
+    location ~ /\.ht {
+        deny all;
+    }
+}
+```
+
+<Note>
+Replace the `fastcgi_pass` socket path with the one matching your PHP-FPM installation (`php8.0-fpm.sock`, a TCP address, etc.).
+</Note>
+
+## Environment file reference
+
+All environment variables are read from `config.env` in the project root.
+
+| Variable | Description |
+|---|---|
+| `APP_NAME` | Application name |
+| `APP_KEY` | Secret key for cryptographic operations |
+| `APP_HOST` | Canonical host name |
+| `APP_DEBUG` | Verbose errors — set to `false` in production |
+| `DB_HOST` | MySQL host |
+| `DB_PORT` | MySQL port (default `3306`) |
+| `DB_USER` | MySQL username |
+| `DB_PASSWORD` | MySQL password |
+| `DB_DATABASE` | MySQL database name |
+| `SOCKET_HOST` | WebSocket server host |
+| `SOCKET_PORT` | WebSocket server port (default `3000`) |
+| `EMAIL_HOST` | SMTP host |
+| `EMAIL_PORT` | SMTP port |
+| `EMAIL_USERNAME` | SMTP username |
+| `EMAIL_PASSWORD` | SMTP password |
+| `EMAIL_FROM` | Default sender email address |
+
+## File permissions
+
+The web server process (`www-data` on Debian/Ubuntu systems) must be able to write to the `storage/` directory. The framework writes logs, cached views, and uploaded files there.
+
+```bash
+chown -R www-data:www-data /var/www/myapp
+chmod -R 775 /var/www/myapp/storage
+```
+
+The rest of the application files should be readable but not writable by the web server.
+
+## SCSS compilation
+
+The `resources/scss/` directory contains SCSS source files. Compile them to `public/css/` before or after deployment using the CLI:
+
+```bash
+php manager scss
+```
+
+This starts `sass --watch resources/scss:public/css`. For a CI/CD pipeline where you only want a one-time build, run Sass directly:
+
+```bash
+sass resources/scss:public/css
+```
+
+Commit the compiled CSS files to your repository if you want to skip the compilation step on the server.

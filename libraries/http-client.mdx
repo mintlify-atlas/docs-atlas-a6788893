@@ -1,0 +1,238 @@
+---
+title: 'HTTP client'
+description: 'Make outbound HTTP requests with the HTTP library and handle incoming requests with the Request class.'
+---
+
+MVC PHP provides two distinct HTTP abstractions:
+
+- **`HTTP`** — makes outbound HTTP requests backed by [Guzzle](https://docs.guzzlephp.org).
+- **`Request`** — represents the current inbound HTTP request from the browser or API client.
+- **`Response`** — builds and sends a response back to the caller.
+
+## Outbound requests with `HTTP`
+
+The `HTTP` class (`libs/HTTP/HTTP.php`) wraps Guzzle with a fixed JSON content-type and a convenience callback pattern.
+
+### Setting the host
+
+Set `HTTP::$host` to the base URL of the API you are calling before making any requests.
+
+```php
+use libs\HTTP\HTTP;
+
+HTTP::$host = 'https://api.example.com';
+```
+
+### Making requests
+
+Each method accepts a URI path, a callback that receives the decoded response body, and an optional params array.
+
+```php
+// GET
+HTTP::get('/users', function ($body) {
+    // $body is the JSON-decoded response, or null on error
+    if ($body === null) {
+        return response()->json(['error' => 'Request failed'], 502);
+    }
+    return response()->json($body);
+});
+
+// POST
+HTTP::post('/users', function ($body) {
+    return response()->json($body);
+}, [
+    'name'  => 'Jane Doe',
+    'email' => 'jane@example.com',
+]);
+
+// PUT
+HTTP::put('/users/42', function ($body) {
+    return response()->json($body);
+}, [
+    'name' => 'Jane Smith',
+]);
+
+// DELETE
+HTTP::delete('/users/42', function ($body) {
+    return response()->json($body);
+});
+```
+
+<Note>
+  For `POST`, `PUT`, and `DELETE` requests the params array is JSON-encoded and sent as the request body. GET requests do not send a body.
+</Note>
+
+### Method signatures
+
+```php
+HTTP::get(string $uri, callable $action, array $params = []): mixed
+HTTP::post(string $uri, callable $action, array $params = []): mixed
+HTTP::put(string $uri, callable $action, array $params = []): mixed
+HTTP::delete(string $uri, callable $action, array $params = []): mixed
+```
+
+All four methods delegate to `HTTP::request()`, which:
+
+1. Creates a Guzzle client with SSL verification disabled (`'verify' => false`).
+2. Attaches `Content-Type: application/json` headers.
+3. Calls the `$action` callback with the decoded response body, or `null` if a Guzzle exception is thrown.
+
+<Warning>
+  SSL verification is disabled by default (`'verify' => false`). Enable it in production by modifying `HTTP::request()` or wrapping Guzzle directly.
+</Warning>
+
+### Low-level request
+
+Call `HTTP::request()` directly to specify the method explicitly:
+
+```php
+HTTP::request('PATCH', '/users/42', function ($body) {
+    return response()->json($body);
+}, ['status' => 'active']);
+```
+
+## Inbound requests with `Request`
+
+The `Request` class (`libs/HTTP/Request.php`) is a singleton that represents the current HTTP request. It is populated by the router and injected into controller actions.
+
+### Accessing input
+
+```php
+// All input (merges $_REQUEST and any manually added values)
+$all = $request->all();
+
+// Input from any source by key
+$name = $request->input('name');
+
+// Query-string (GET) parameters
+$page = $request->get('page');
+
+// POST body parameters
+$email = $request->post('email');
+
+// PUT body parameters
+$title = $request->put('title');
+```
+
+### Filtering to fillable fields
+
+`only()` intersects `all()` with a model's `$fillable` array, making it safe to pass directly to `Model::create()`.
+
+```php
+$data = $request->only(User::class);
+User::create($data);
+```
+
+### Headers, bearer token, and metadata
+
+```php
+// All request headers
+$headers = $request->header();
+
+// A specific header
+$accept = $request->header('Accept');
+
+// Bearer token from the Authorization header
+$token = $request->bearerToken();
+
+// HTTP method
+$method = $request->method(); // 'GET', 'POST', etc.
+
+// Request path including query string
+$path = $request->path();
+
+// Client IP address (static)
+$ip = Request::ip();
+
+// Client user agent (static)
+$ua = Request::userAgent();
+```
+
+### Uploaded files
+
+```php
+$file = $request->files('avatar'); // returns $_FILES['avatar'] or null
+```
+
+### Session and cookie access
+
+```php
+$session = $request->session(); // returns the Session singleton
+$cookie  = $request->cookie();  // returns a new Cookie instance
+```
+
+### Adding values manually
+
+The router calls `$request->add()` internally when binding route parameters. You can also use it to inject values in tests:
+
+```php
+$request->add('GET', 'page', 2);
+```
+
+## Responses with `Response`
+
+The `Response` class (`libs/HTTP/Response.php`) is the standard way to return data from a controller. The global `response()` helper creates an instance with an optional HTTP status code.
+
+### JSON responses
+
+```php
+// 200 OK
+return response()->json(['status' => 'ok']);
+
+// Custom status code
+return response()->json(['message' => 'Created'], 201);
+```
+
+### Rendering views
+
+```php
+return response()->view('users.index', ['users' => $users]);
+
+// Render a component
+return response()->component('UserCard', ['user' => $user]);
+```
+
+### Redirects
+
+```php
+// Redirect to a URL
+return response()->redirect(url('/dashboard'));
+
+// Redirect to a named route
+return response()->route('users.show', $user->id);
+
+// Redirect back to the referring page
+return response()->back();
+
+// Reload the current page
+return response()->reload();
+```
+
+### Abort with an HTTP error
+
+`abort()` sets the status code, writes a default message, and calls `exit()`.
+
+```php
+return response()->abort(404);
+return response()->abort(403, 'You do not have permission.');
+```
+
+Supported codes with default messages: `400`, `401`, `403`, `404`, `405`, `408`, `419`, `429`, `500`, `503`, `504`.
+
+### Serving a file
+
+```php
+return response()->file(storagePath('app/files/report.pdf'));
+```
+
+### Global helper functions
+
+All `Response` methods are available as global helpers defined in `libs/helpers.php`:
+
+```php
+return json(['key' => 'value']);
+return view('home.index');
+return redirect(url('/login'));
+return back();
+return abort(404);
+```

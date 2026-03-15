@@ -1,0 +1,127 @@
+---
+title: CLI overview
+description: Use the MVC PHP CLI manager to scaffold files, run migrations, manage your database, and more from the command line.
+---
+
+MVC PHP ships with a CLI tool called `manager`. It lives in the root of your project and is the single entry point for all command-line tasks — generating boilerplate, running migrations, starting a development server, and more.
+
+## Running commands
+
+All CLI commands follow the same pattern:
+
+```bash
+php manager <command> [arguments]
+```
+
+For example, to start the development server:
+
+```bash
+php manager server
+```
+
+## Registering custom commands
+
+You can add your own commands by calling `Manager::command()` anywhere in the `manager` file — or in a file you include from it.
+
+```php
+use libs\Console\Manager;
+
+Manager::command("greet {name}", function($console, $name) {
+    $console->success("Hello, " . $name . "!");
+})->describe("Say hello to a given name");
+```
+
+`Manager::call($argv)` at the bottom of the file dispatches the matching command when the script runs.
+
+### Argument syntax
+
+Arguments are declared inline in the command string using curly-brace tokens.
+
+| Syntax | Meaning | Example |
+|---|---|---|
+| `{arg}` | Required argument | `{name}` |
+| `{arg?}` | Optional argument | `{port?}` |
+
+Each argument is passed to your callback in the order it appears in the command string, after the `$console` parameter.
+
+```php
+// Required: php manager deploy production
+Manager::command("deploy {env}", function($console, $env) {
+    $console->info("Deploying to " . $env);
+});
+
+// Optional: php manager cache clear  OR  php manager cache
+Manager::command("cache {action?}", function($console, $action) {
+    $action = $action ?? "list";
+    $console->info("Cache action: " . $action);
+});
+```
+
+### Adding a description
+
+Chain `->describe()` after `Manager::command()` to attach a human-readable description to your command:
+
+```php
+Manager::command("sync {target?}", function($console, $target) {
+    // ...
+})->describe("Sync data to the given target (default: all)");
+```
+
+## Console output methods
+
+The `$console` object (an instance of `libs\Console\Console`) is always the first argument in your callback. Use it to print styled output to the terminal.
+
+| Method | Output color | Use for |
+|---|---|---|
+| `$console->success($text)` | Green | Successful operations |
+| `$console->error($text)` | Red | Failures and errors |
+| `$console->warning($text)` | Yellow | Non-fatal warnings |
+| `$console->info($text)` | Default (white) | General information |
+
+All output methods return `$this`, so you can chain them:
+
+```php
+$console->info("Starting process...")
+        ->success("Done!");
+```
+
+To stop execution after printing a message, chain `->exit()`:
+
+```php
+$console->error("Config file not found")->exit();
+```
+
+You can also prompt the user for input:
+
+```php
+$name = $console->ask("What is your name? ");
+$console->success("Hello, " . $name);
+```
+
+## Building a custom command from scratch
+
+The example below adds a `make:config` command that generates a `config.env` file from the example template if one does not already exist.
+
+```php
+use libs\Console\Manager;
+
+Manager::command("make:config", function($console) {
+    if (file_exists("config.env")) {
+        $console->warning("config.env already exists — skipping")->exit();
+    }
+
+    $contents = file_get_contents("config.env.example");
+    file_put_contents("config.env", $contents);
+    $console->success("config.env created from config.env.example");
+})->describe("Generate a config.env file from config.env.example");
+```
+
+Add this block to the `manager` file before the final `Manager::call($argv)` line, then run:
+
+```bash
+php manager make:config
+```
+
+<Note>
+Custom commands are registered at the top level of the `manager` file. The `Manager::call($argv)` call at the very end of the file dispatches whichever command matches the arguments passed on the command line.
+</Note>

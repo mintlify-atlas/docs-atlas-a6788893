@@ -1,0 +1,168 @@
+---
+title: Views
+description: Render HTML templates from resources/views using the view() helper, with support for template directives and reusable components.
+---
+
+Views are HTML (or PHP) templates stored in `resources/views/`. The framework compiles a small set of Blade-inspired directives to native PHP and caches the result in `storage/framework/views/`.
+
+## The view() helper
+
+Call `view()` from a controller method or a closure route action to render a template and return its output as a string.
+
+```php
+return view('home');
+```
+
+## Passing data to views
+
+Pass an associative array as the second argument. Each key becomes a variable available inside the template.
+
+```php
+return view('users.index', [
+    'users' => User::all(),
+    'title' => 'All users',
+]);
+```
+
+Inside the template, reference the variables directly:
+
+```html
+<h1>{{ $title }}</h1>
+@foreach($users as $user)
+    <p>{{ $user->name }}</p>
+@endforeach
+```
+
+## View file location
+
+View files are resolved from the path configured in `config/filesystem.php`:
+
+```php
+'views' => [
+    'path'  => 'resources/views',
+    'cache' => 'storage/framework/views',
+],
+```
+
+Dot notation in the view name maps to directory separators. The framework tries `.html` then `.php` extensions.
+
+| `view()` call | Resolved file |
+|---|---|
+| `view('home')` | `resources/views/home.html` |
+| `view('users.index')` | `resources/views/users/index.html` |
+| `view('auth.login')` | `resources/views/auth/login.html` |
+
+<Note>
+The compiled cache file is regenerated automatically when the source template is newer than the cached version.
+</Note>
+
+## Template directives
+
+The view engine translates directives to PHP at compile time:
+
+```html
+{{-- output escaping --}}
+{{ $variable }}
+
+{{-- control flow --}}
+@if($user->admin)
+    <span>Admin</span>
+@elseif($user->moderator)
+    <span>Moderator</span>
+@else
+    <span>User</span>
+@endif
+
+@foreach($items as $item)
+    <li>{{ $item->name }}</li>
+@endforeach
+
+@while($condition)
+    ...
+@endwhile
+
+{{-- include another view --}}
+@include('partials.header')
+
+{{-- extend a layout --}}
+@extends('layouts.app')
+
+{{-- raw PHP blocks --}}
+@php
+    $count = count($items);
+@endphp
+
+{{-- CSRF field --}}
+@csrf
+```
+
+## Components
+
+Components are PHP classes that extend `libs\View\Component` and live in `app/Components/` (configured under `components.path` in `config/filesystem.php`).
+
+### Defining a component
+
+```php
+<?php
+
+namespace app\Components;
+
+use libs\View\Component;
+
+class Alert extends Component
+{
+    protected $view = 'components.alert'; // resources/views/components/alert.html
+
+    public string $type    = 'info';
+    public string $message = '';
+}
+```
+
+Public properties declared on the component class are passed to the view automatically.
+
+### Rendering a component in a template
+
+Use the `@component` directive (renders inside a `wire:render` wrapper for SPA support) or `@componentNotRender` (renders the component output inline without the wrapper):
+
+```html
+@component(Alert)
+
+@componentNotRender(Alert)
+```
+
+### Component methods
+
+The `Component` base class provides:
+
+| Method | Description |
+|---|---|
+| `view()` | Renders the component's view with its public properties |
+| `getProperties()` | Returns all public properties as an associative array |
+| `setProperties($values)` | Bulk-sets public properties from an object |
+| `direct()` | Returns the current URL via `url()` |
+| `updating($name, $value)` | Hook called before a property is updated (override to react) |
+| `call(Request $request)` | Runs the component's middleware stack |
+
+### Component middleware
+
+Components support the same middleware pipeline as routes. Declare middleware class names or aliases in the `$middlewares` property:
+
+```php
+class Dashboard extends Component
+{
+    protected $middlewares = ['auth'];
+    protected $view = 'components.dashboard';
+}
+```
+
+## SPA scripts
+
+Use the `@scriptsSPA` directive to inject the JavaScript modules required for the Wire/SPA component system:
+
+```html
+<head>
+    @scriptsSPA
+</head>
+```
+
+This outputs the CSRF token, `Fetch.js`, `Wire.js`, `Component.js`, and `SPA.js` script tags.

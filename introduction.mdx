@@ -1,0 +1,108 @@
+---
+title: Introduction
+description: A lightweight PHP MVC framework with routing, ORM, middleware, authentication, WebSocket server, and CLI scaffolding.
+---
+
+## What is MVC PHP?
+
+MVC PHP is a lightweight, batteries-included PHP framework built around the Model-View-Controller pattern. It gives you the building blocks to create web applications without the overhead of large frameworks — a clean router, an Eloquent-inspired ORM, a middleware pipeline, authentication, a WebSocket server, and a CLI tool for scaffolding.
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Get your first MVC PHP application running in minutes
+  </Card>
+  <Card title="Configuration" icon="gear" href="/configuration">
+    Learn how to configure your application via `config.env`
+  </Card>
+  <Card title="Routing" icon="route" href="/concepts/routing">
+    Define routes with closures or controller actions
+  </Card>
+  <Card title="Models & ORM" icon="database" href="/concepts/models">
+    Interact with your database using the Eloquent-inspired ORM
+  </Card>
+  <Card title="CLI Commands" icon="terminal" href="/cli/commands">
+    Scaffold controllers, models, migrations, and more
+  </Card>
+  <Card title="Deployment" icon="server" href="/deployment/docker">
+    Deploy with Docker or a standard PHP server
+  </Card>
+</CardGroup>
+
+## Key features
+
+<CardGroup cols={2}>
+  <Card title="MVC Routing" icon="arrows-split-up-and-left">
+    Full HTTP verb support (GET, POST, PUT, DELETE) with named routes, route groups, URL parameters, and optional parameters.
+  </Card>
+  <Card title="Eloquent-inspired ORM" icon="table">
+    Active-record style models with `hasOne`, `hasMany`, and `manyToMany` relationships, pagination, and search.
+  </Card>
+  <Card title="Middleware pipeline" icon="filter">
+    Stack middleware on individual routes or route groups. Implement `handle`, `terminate`, and `report` methods.
+  </Card>
+  <Card title="Authentication" icon="lock">
+    Multiple drivers: database (AuthDB), PAM, and API token-based authentication with a `HasApiTokens` trait.
+  </Card>
+  <Card title="WebSocket server" icon="plug">
+    A lightweight socket server inspired by Socket.io for real-time features, configurable via `config.env`.
+  </Card>
+  <Card title="CLI Manager" icon="square-terminal">
+    Scaffold any component type — controller, model, migration, seeder, middleware, service, or validator — with a single command.
+  </Card>
+  <Card title="Database migrations" icon="arrow-up-from-line">
+    File-based migrations with `up`/`down` support and rollback. Run `php manager migrate`.
+  </Card>
+  <Card title="Request validation" icon="circle-check">
+    A fluent validation API with built-in rules for required fields, types, lengths, and custom validators.
+  </Card>
+</CardGroup>
+
+## Framework structure
+
+A typical MVC PHP project follows this directory layout:
+
+```
+app/
+├── Controllers/        # Your controllers
+├── Models/             # Your models
+├── Middlewares/        # Your middleware classes
+├── Services/           # Service classes
+└── Components/         # View components
+
+config/
+├── app.php             # Application settings
+├── auth.php            # Authentication driver config
+├── database.php        # Database connection settings
+├── email.php           # Email (PHPMailer) settings
+├── filesystem.php      # Path aliases
+├── session.php         # Session config
+└── system.php          # System-level settings
+
+database/
+├── migrations/         # Migration files
+└── seeders/            # Seeder files
+
+libs/                   # Framework core (Router, DB, Auth, etc.)
+public/                 # Web root (index.php, assets)
+resources/              # Views and frontend assets
+routes/
+├── web.php             # Web routes
+└── api.php             # API routes
+config.env              # Environment variables
+manager                 # CLI entry point
+```
+
+## Technology stack
+
+| Component | Technology |
+|---|---|
+| Language | PHP ≤ 8.1 |
+| Database | MySQL (via PDO) |
+| HTTP client | Guzzle 7 |
+| Email | PHPMailer 6 |
+| Image processing | Intervention Image 2 |
+| SCSS compilation | scssphp |
+| QR codes | chillerlan/php-qrcode |
+| Spreadsheets | PhpSpreadsheet |
+| SSH/SFTP | phpseclib |
+| Fake data | FakerPHP |

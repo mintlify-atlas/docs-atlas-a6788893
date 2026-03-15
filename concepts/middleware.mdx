@@ -1,0 +1,244 @@
+---
+title: Middleware
+description: Intercept and filter HTTP requests before they reach a route action using the middleware pipeline.
+---
+
+Middleware sits between the router and the route action. Each middleware in the stack receives the request and can pass it to the next middleware, short-circuit with a response, or catch exceptions thrown downstream.
+
+## Creating middleware
+
+Generate a middleware class with the `php manager` CLI:
+
+```bash
+php manager new middleware EnsureActive
+```
+
+This creates `app/Middlewares/EnsureActive.php` from the built-in template:
+
+```php
+<?php
+
+namespace app\Middlewares;
+
+use libs\Middle\Middleware;
+use libs\HTTP\Request;
+
+class EnsureActive extends Middleware
+{
+    /**
+     * Called automatically when the middleware executes.
+     */
+    public function handle(Request $request, \Closure $next)
+    {
+        return $next($request);
+    }
+
+    /**
+     * Called after the middleware executes.
+     */
+    public function terminate(Request $request, \Closure $response)
+    {
+
+    }
+
+    /**
+     * Report exceptions or errors.
+     */
+    public function report(\Exception $ex)
+    {
+
+    }
+}
+```
+
+## Middleware methods
+
+<AccordionGroup>
+  <Accordion title="handle(Request $request, Closure $next)">
+    The primary entry point. Call `$next($request)` to pass the request to the next middleware (or the route action). Returning without calling `$next` short-circuits the pipeline.
+
+    ```php
+    public function handle(Request $request, \Closure $next)
+    {
+        if (!Auth::check()) {
+            return redirect(route('login'));
+        }
+        return $next($request);
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="terminate(Request $request, Closure $response)">
+    Called after the response is sent (post-processing). Use this to run cleanup tasks or logging that should not delay the response.
+
+    ```php
+    public function terminate(Request $request, \Closure $response)
+    {
+        // log activity, clean up resources, etc.
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="report(Exception $ex)">
+    Called when an exception is thrown inside the middleware pipeline. Use this to log the error or return a custom error response.
+
+    ```php
+    public function report(\Exception $ex)
+    {
+        // log or transform the exception
+    }
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Built-in middleware
+
+The framework ships with five middleware classes in `app/Middlewares/`:
+
+<CardGroup cols={2}>
+  <Card title="Authenticate" icon="lock">
+    Redirects unauthenticated users to the `login` route.
+  </Card>
+  <Card title="AuthenticateApi" icon="key">
+    Validates a Bearer token against the `AccessToken` model. Responds with 401 on invalid or expired tokens.
+  </Card>
+  <Card title="Guest" icon="user">
+    Redirects authenticated users to the `home` route. Use on login/register routes.
+  </Card>
+  <Card title="VerifyCsrfToken" icon="shield">
+    Validates the `_token` field against the session and cookie on non-GET, non-API requests. Responds with 419 on mismatch.
+  </Card>
+  <Card title="VerifyEmail" icon="envelope">
+    Requires the authenticated user to have a non-null `verified_email_at`. Responds with 401 otherwise.
+  </Card>
+</CardGroup>
+
+### Authenticate
+
+```php
+public function handle(Request $request, \Closure $next)
+{
+    if (!Auth::check()) {
+        return redirect(route('login'));
+    }
+    return $next($request);
+}
+```
+
+### AuthenticateApi
+
+```php
+public function handle(Request $request, \Closure $next)
+{
+    $token = $request->bearerToken();
+    $access_token = AccessToken::find(function ($find) use ($token) {
+        $find->where('token', $token);
+    });
+    if ($access_token) {
+        if ($access_token->hasExpired()) {
+            $access_token->delete();
+            return abort(401);
+        }
+        Auth::login($model, $access_token);
+        return $next($request);
+    }
+    return abort(401);
+}
+```
+
+### VerifyCsrfToken
+
+```php
+public function handle(Request $request, \Closure $next)
+{
+    $csrf_token = $request->input("_token") ?? null;
+    if ($request->method() == 'GET'
+        || strpos($request->path(), 'api') === 0
+        || strpos($request->path(), '/api') === 0) {
+        return $next($request);
+    }
+    if ($csrf_token == Session::get(Session::$key_csrf_token)
+        && $csrf_token == Cookie::get('CSRF_TOKEN')) {
+        return $next($request);
+    }
+    $request->session()->regenerateToken();
+    $request->session()->regenerate();
+    return abort(419, "CSRF token invalid");
+}
+```
+
+## Registering middleware aliases
+
+Register a short alias for a middleware class so you can reference it by name in route definitions. Aliases are typically registered in a bootstrap or service provider file.
+
+```php
+use libs\Middleware\Middleware;
+
+Middleware::middlewareAlias([
+    'auth'     => \app\Middlewares\Authenticate::class,
+    'auth.api' => \app\Middlewares\AuthenticateApi::class,
+    'guest'    => \app\Middlewares\Guest::class,
+    'csrf'     => \app\Middlewares\VerifyCsrfToken::class,
+    'verified' => \app\Middlewares\VerifyEmail::class,
+]);
+```
+
+Or register a single alias at a time:
+
+```php
+Middleware::middlewareAlias('auth', \app\Middlewares\Authenticate::class);
+```
+
+## Applying middleware to routes
+
+Chain `.middleware()` on any route registration to attach one or more middleware by alias or full class name.
+
+```php
+// Single alias
+Route::get('/dashboard', 'DashboardController@index')
+    ->middleware('auth');
+
+// Multiple aliases
+Route::get('/admin', 'AdminController@index')
+    ->middleware('auth', 'verified');
+
+// Full class name
+Route::post('/upload', 'UploadController@store')
+    ->middleware(\app\Middlewares\Authenticate::class);
+```
+
+### Applying to route groups
+
+```php
+Route::middleware('auth')->group(function () {
+    Route::get('/dashboard', 'DashboardController@index');
+    Route::get('/profile', 'ProfileController@show');
+    Route::put('/profile', 'ProfileController@update');
+});
+```
+
+All routes inside the group closure inherit the middleware set before `group()`.
+
+## Global middleware
+
+Register middleware that runs on every request before route-specific middleware is applied.
+
+```php
+use libs\Middleware\Middleware;
+
+Middleware::middleware([
+    \app\Middlewares\VerifyCsrfToken::class,
+]);
+```
+
+Or push a single class:
+
+```php
+Middleware::middleware(\app\Middlewares\VerifyCsrfToken::class);
+```
+
+Global middleware is prepended to every route's middleware stack at dispatch time.
+
+<Warning>
+Global middleware runs on every request, including API routes. If a middleware should only apply to web or API routes, apply it to a route group instead.
+</Warning>

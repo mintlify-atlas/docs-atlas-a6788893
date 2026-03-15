@@ -1,0 +1,169 @@
+---
+title: Routing
+description: Define how HTTP requests are mapped to controller actions or closures using the Route facade.
+---
+
+The router maps incoming HTTP requests to controller actions or closures. Routes are registered in `routes/web.php` (web requests) and `routes/api.php` (API requests) and are loaded automatically by the framework.
+
+## Registering routes
+
+Use the `Route` facade with the appropriate HTTP verb method. Every method accepts a URI and an action (closure or `ControllerName@method` string).
+
+```php
+use libs\Router\Route;
+
+// Closure action
+Route::get('/', function () {
+    return view('home');
+});
+
+// Controller action
+Route::get('/users', 'UserController@index');
+Route::post('/users', 'UserController@store');
+Route::put('/users/{id}', 'UserController@update');
+Route::delete('/users/{id}', 'UserController@destroy');
+```
+
+<Note>
+All four HTTP verbs — `get`, `post`, `put`, and `delete` — share the same signature: `Route::verb(uri, action)`.
+</Note>
+
+## Route parameters
+
+### Required parameters
+
+Wrap a segment name in curly braces to capture it as a route parameter.
+
+```php
+Route::get('/users/{id}', 'UserController@show');
+```
+
+The captured value is available on the `Request` object as a `VAR` parameter:
+
+```php
+public function show(Request $request)
+{
+    $id = $request->id; // captured from {id}
+}
+```
+
+### Optional parameters
+
+Append `?` inside the braces to make a parameter optional.
+
+```php
+Route::get('/test/{name?}', function (Request $request) {
+    $name = $request->name; // null when not provided
+})->name('test-get');
+```
+
+When the segment is absent from the URL, the parameter value is `null`.
+
+## Named routes
+
+Chain `.name()` after any route registration to assign a name. Route names are used to generate URLs via the `route()` helper.
+
+```php
+Route::get('/', function () {
+    return view('home');
+})->name('home');
+
+Route::post('/test', function (Request $request) {
+    // ...
+})->name('test-post');
+```
+
+## Middleware
+
+Chain `.middleware()` to attach one or more middleware to a route. Pass middleware class names or registered aliases.
+
+```php
+// Single middleware by alias
+Route::get('/dashboard', 'DashboardController@index')
+    ->middleware('auth');
+
+// Multiple middleware
+Route::get('/settings', 'SettingsController@index')
+    ->middleware('auth', 'verified');
+```
+
+See [Middleware](/concepts/middleware) for how to register aliases.
+
+## Route groups
+
+Use `.group()` with a closure to apply shared configuration — middleware, name prefix, or a group label — to a set of routes.
+
+```php
+Route::middleware('auth')->group(function () {
+    Route::get('/dashboard', 'DashboardController@index');
+    Route::get('/profile', 'ProfileController@show');
+});
+```
+
+Within the group closure all routes inherit the middleware (and any other chained configuration) set before the `group()` call. After the closure executes, the global route configuration resets.
+
+## Controller routing
+
+Pass a `'ControllerName@method'` string as the action. The framework resolves the controller class from the path configured in `config/filesystem.php` (`app/Controllers` by default).
+
+```php
+Route::get('/users', 'UserController@index');
+Route::get('/users/{id}', 'UserController@show');
+Route::post('/users', 'UserController@store');
+```
+
+The controller method receives a `Request` instance as its only argument.
+
+## Closure routing
+
+Pass an anonymous function directly as the action. The closure receives a `Request` instance and must return a string (typically from `view()` or `json()`).
+
+```php
+Route::get('/', function () {
+    return view('home');
+})->name('home');
+
+Route::get('/test/{name?}', function (Request $request) {
+    $name = $request->name;
+    return view('test', ['name' => $name]);
+})->name('test-get');
+```
+
+## Route files
+
+The framework automatically loads route files from `routes/`. The two standard files are:
+
+<CardGroup cols={2}>
+  <Card title="routes/web.php" icon="globe">
+    Web routes — typically rendered views, form submissions, and redirect flows. The CSRF middleware runs on non-GET routes here.
+  </Card>
+  <Card title="routes/api.php" icon="code">
+    API routes — typically JSON responses. Token-based authentication is applied via the `AuthenticateApi` middleware.
+  </Card>
+</CardGroup>
+
+```php title="routes/web.php"
+<?php
+
+use libs\Router\Route;
+
+Route::get('/', function () {
+    return view('home');
+})->name('home');
+```
+
+## The Request object
+
+Every route action receives a `libs\HTTP\Request` instance. You can type-hint it in closures or controller methods.
+
+```php
+use libs\HTTP\Request;
+
+Route::get('/search', function (Request $request) {
+    $query = $request->q;          // any input field by property
+    $method = $request->method();  // 'GET'
+    $path = $request->path();      // '/search?q=...'
+});
+```
+
+See [Controllers](/concepts/controllers) for a full reference on accessing request data.

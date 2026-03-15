@@ -1,0 +1,357 @@
+---
+title: Built-in commands
+description: Reference for all built-in CLI commands provided by the MVC PHP manager script.
+---
+
+The `manager` script ships with the following built-in commands. Run any command with `php manager <command>`.
+
+## Command reference
+
+<AccordionGroup>
+
+<Accordion title="new — scaffold a file from a template">
+
+```bash
+php manager new {type} {name} [name2]
+```
+
+Generates a new PHP file under the correct directory for the given type. The file is created from the matching template in `libs/Template/`.
+
+**Arguments**
+
+| Argument | Required | Description |
+|---|---|---|
+| `type` | Yes | The component type to generate (see table below) |
+| `name` | Yes | Class name and filename (without `.php`) |
+| `name2` | No | Secondary name used inside the template (e.g., table name, model name) |
+
+**Supported types**
+
+| Type | Output directory | Template |
+|---|---|---|
+| `controller` | `app/Controllers/` | `Controller.txt` |
+| `model` | `app/Models/` | `Model.txt` |
+| `migration` | `database/migrations/` | `Migration.txt` |
+| `seeder` | `database/seeders/` | `Seeder.txt` |
+| `middleware` | `app/Middlewares/` | `Middleware.txt` |
+| `service` | `app/Services/` | `Service.txt` |
+| `validator` | `app/Validators/` | `Validator.txt` |
+
+<Note>
+Migration files are automatically prefixed with a timestamp (`Y_m_d_His_`) so they run in the correct order.
+</Note>
+
+**Examples**
+
+<CodeGroup>
+
+```bash controller
+php manager new controller UserController
+```
+
+```bash model
+# name2 sets the $table property inside the model
+php manager new model User users
+```
+
+```bash migration
+# Creates database/migrations/2026_03_15_120000_create_users_table.php
+php manager new migration create_users_table users
+```
+
+```bash seeder
+php manager new seeder UserSeeder User
+```
+
+```bash middleware
+php manager new middleware AuthMiddleware
+```
+
+```bash service
+php manager new service PaymentService
+```
+
+```bash validator
+# name2 is the model the validator extends
+php manager new validator UserValidator User
+```
+
+</CodeGroup>
+
+**Generated output examples**
+
+<Tabs>
+  <Tab title="Controller">
+    ```php
+    <?php
+
+    namespace app\Controllers;
+
+    use app\Controllers\Controller;
+
+    class UserController extends Controller{
+        
+    }
+    ```
+  </Tab>
+  <Tab title="Model">
+    ```php
+    <?php
+
+    namespace app\Models;
+
+    use libs\DB\Model;
+
+    class User extends Model{
+        
+        protected $table = "users";
+        protected $fillable = [
+            
+        ];
+    }
+    ```
+  </Tab>
+  <Tab title="Migration">
+    ```php
+    <?php
+
+    use libs\DB\Migration;
+        
+    return new class extends Migration{
+        
+        public function up(): void{
+            $this->table('users', function($table){
+                $table->id();
+                $table->timestamps();
+            });
+        }
+        
+        public function down(): void{
+            $this->dropIfExists('users');
+        }
+    
+    };
+    ```
+  </Tab>
+  <Tab title="Middleware">
+    ```php
+    <?php
+
+    namespace app\Middlewares;
+
+    use libs\Middle\Middleware;
+    use libs\HTTP\Request;
+
+    class AuthMiddleware extends Middleware{
+
+        public function handle(Request $request, \Closure $next){
+            return $next($request);
+        }
+
+        public function terminate(Request $request, \Closure $response){
+
+        }
+
+        public function report(\Exception $ex){
+
+        }
+    }
+    ```
+  </Tab>
+</Tabs>
+
+</Accordion>
+
+<Accordion title="create — initialise project folders and files">
+
+```bash
+php manager create
+```
+
+Creates the initial directories and files defined in the `create` key of `config/filesystem.php`. By default it generates a `config.env` file from `config.env.example` if one does not already exist.
+
+```php
+// config/filesystem.php (create section)
+'create' => [
+    'files' => [
+        [
+            'path'    => 'config.env',
+            'content' => file_get_contents('config.env.example')
+        ]
+    ]
+]
+```
+
+You can extend this to create any number of folders or files needed on a fresh install.
+
+**Example**
+
+```bash
+php manager create
+# Output: config.env created
+```
+
+</Accordion>
+
+<Accordion title="migrate — run or rollback database migrations">
+
+```bash
+php manager migrate [rollback]
+```
+
+Runs all pending migrations in `database/migrations/` in chronological order. Pass `rollback` to reverse the last batch.
+
+| Argument | Description |
+|---|---|
+| _(none)_ | Run all pending migrations (up) |
+| `rollback` | Reverse the last migration batch (down) |
+
+**Examples**
+
+```bash
+# Run all pending migrations
+php manager migrate
+
+# Roll back the last batch
+php manager migrate rollback
+```
+
+<Tip>
+Migration files are sorted by filename. Because the `new migration` command prepends a timestamp, migrations always run in the order they were created.
+</Tip>
+
+</Accordion>
+
+<Accordion title="seeder — run database seeders">
+
+```bash
+php manager seeder [name]
+```
+
+Invokes `database\seeders\DatabaseSeeder` and calls its `run()` method. Pass a class name to run only that specific seeder.
+
+| Argument | Description |
+|---|---|
+| _(none)_ | Run all seeders via `DatabaseSeeder` |
+| `name` | Run only the named seeder class |
+
+**Examples**
+
+```bash
+# Run all seeders
+php manager seeder
+
+# Run a specific seeder
+php manager seeder UserSeeder
+```
+
+</Accordion>
+
+<Accordion title="db — database backup management">
+
+```bash
+php manager db {export|import|show|remove} [name] [table]
+```
+
+Manages SQL backup files stored in the `database.backups` directory (configured in `config/filesystem.php`).
+
+**Arguments**
+
+| Argument | Required | Description |
+|---|---|---|
+| `type` | Yes | Operation: `export`, `import`, `show`, or `remove` |
+| `name` | No | Backup filename without extension (default: `backup`) |
+| `table` | No | Specific table to export (default: entire database) |
+
+**Operations**
+
+| Type | Description |
+|---|---|
+| `export` | Dumps the database to `<backups>/<name>.sql` using `mysqldump` |
+| `import` | Reserved — manual import only (automatic import is pending) |
+| `show` | Lists all `.sql` files in the backups directory |
+| `remove` | Deletes `<backups>/<name>.sql` |
+
+**Examples**
+
+```bash
+# Export the full database to the default backup file
+php manager db export
+
+# Export with a custom filename
+php manager db export release_2026_03
+
+# Export a single table
+php manager db export users_backup users
+
+# List all backup files
+php manager db show
+
+# Delete a backup file
+php manager db remove release_2026_03
+```
+
+<Note>
+The `export` command reads connection credentials (`host`, `port`, `user`, `password`, `database`) directly from your `config.env`. Make sure `mysqldump` is available in the server's `PATH`.
+</Note>
+
+</Accordion>
+
+<Accordion title="server — start the PHP development server">
+
+```bash
+php manager server [port]
+```
+
+Starts the built-in PHP development server, binding to `127.0.0.1` and serving from the `public/` directory.
+
+| Argument | Description |
+|---|---|
+| `port` | Port to listen on (default: `8000`) |
+
+**Examples**
+
+```bash
+# Start on the default port (8000)
+php manager server
+
+# Start on a custom port
+php manager server 9000
+```
+
+Once running, open `http://127.0.0.1:8000` (or your chosen port) in your browser.
+
+<Warning>
+The built-in PHP server is intended for local development only. Do not use it to serve production traffic.
+</Warning>
+
+</Accordion>
+
+<Accordion title="scss — watch and compile SCSS">
+
+```bash
+php manager scss
+```
+
+Starts `sass --watch` to continuously compile SCSS source files whenever they change.
+
+| Path | Configured in |
+|---|---|
+| Input directory | `scss.path_input` → `resources/scss` |
+| Output directory | `scss.path_output` → `public/css` |
+
+**Example**
+
+```bash
+php manager scss
+```
+
+The command runs until you stop it (Ctrl+C). Any change to a file inside `resources/scss/` is immediately compiled and written to `public/css/`.
+
+<Note>
+You need the [Sass CLI](https://sass-lang.com/install) installed and available in your `PATH` for this command to work.
+</Note>
+
+</Accordion>
+
+</AccordionGroup>

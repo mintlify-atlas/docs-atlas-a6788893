@@ -1,0 +1,284 @@
+---
+title: 'Authentication'
+description: 'Session-based and token-based authentication with database or PAM drivers.'
+---
+
+The `Auth` library provides a unified API for authenticating users. It selects its driver automatically from `config/auth.php`: **AuthDB** (database-backed, default) or **AuthPAM** (Linux PAM). Both drivers share the same public interface via the `AuthFactory` base class and the `Singleton` proxy, so you always call `Auth::method()` regardless of the driver.
+
+## Configuration
+
+Open `config/auth.php` to customise the auth driver, user model, and session key names.
+
+```php config/auth.php
+<?php
+
+return [
+
+    'web' => [
+        'driver' => 'session',
+        'model'  => app\Models\User::class,
+    ],
+
+    'api' => [
+        'driver' => 'token',
+        'model'  => app\Models\User::class,
+    ],
+
+    'session' => [
+        'id_user'        => 'auth',
+        'remember_token' => 'token',
+    ],
+
+    'pam_auth' => false,
+
+];
+```
+
+| Key | Description |
+|---|---|
+| `web.model` | Eloquent model used for database lookups |
+| `api.model` | Model used when authenticating via bearer token |
+| `session.id_user` | Session key that stores the authenticated user's primary key |
+| `pam_auth` | Set to `true` to switch the driver to `AuthPAM` |
+
+## Auth drivers
+
+<AccordionGroup>
+  <Accordion title="AuthDB — database driver (default)">
+    `AuthDB` looks up the user in the database, verifies the password with `Secure::verifyPassword()`, and stores the user's primary key in the session. On subsequent requests, it re-reads the user from the database using the stored session value.
+
+    ```php
+    // AuthDB::_attempt() resolves credentials against the configured model
+    // and calls Auth::login() on success.
+    Auth::attempt([
+        'email'    => $request->post('email'),
+        'password' => $request->post('password'),
+    ]);
+    ```
+  </Accordion>
+
+  <Accordion title="AuthPAM — Linux PAM driver">
+    `AuthPAM` authenticates against the operating system using the `pam_auth()` PHP extension. The username string itself is stored in the session rather than a numeric ID.
+
+    Set `'pam_auth' => true` in `config/auth.php` to activate this driver.
+
+    ```php
+    Auth::attempt([
+        'user'     => $request->post('user'),
+        'password' => $request->post('password'),
+    ]);
+    ```
+
+    <Warning>
+      PAM authentication requires the `pam_auth` PHP extension and appropriate OS-level permissions. It is not suitable for shared hosting environments.
+    </Warning>
+  </Accordion>
+</AccordionGroup>
+
+## Core methods
+
+All methods are called statically via the `Auth` facade. The `Singleton` base class routes each static call to the underlying driver instance.
+
+### `Auth::attempt($credentials)`
+
+Attempts to authenticate a user with the given credentials. Returns `true` on success, `false` on failure (AuthDB). Automatically calls `Auth::login()` when credentials are valid.
+
+```php
+$ok = Auth::attempt([
+    'email'    => $request->post('email'),
+    'password' => $request->post('password'),
+]);
+
+if (!$ok) {
+    return response()->json(['message' => 'Invalid credentials'], 401);
+}
+
+return redirect(route('dashboard'));
+```
+
+### `Auth::login($user, $token = null)`
+
+Manually logs in a user without credential verification. Stores the user's primary key in the session. Pass an `AccessToken` model as the second argument when issuing API tokens.
+
+```php
+$user = User::find(1);
+Auth::login($user);
+```
+
+### `Auth::logout()`
+
+Clears the authenticated user from the session. When the session driver is `database`, it also nullifies the `id_user` column on the session record.
+
+```php
+Auth::logout();
+return redirect(route('login'));
+```
+
+### `Auth::check()`
+
+Returns `true` if a user is currently authenticated. Checks whether the session key defined in `config/auth.php` (`session.id_user`) is present.
+
+```php
+if (!Auth::check()) {
+    return redirect(route('login'));
+}
+```
+
+The global helper `auth()` is an alias for `Auth::check()`:
+
+```php
+if (!auth()) {
+    abort(401);
+}
+```
+
+### `Auth::user()`
+
+Returns the authenticated user model (AuthDB) or the stored username string (AuthPAM). Returns `null` when no user is logged in. For AuthDB, performs a database query if the in-memory `$user` property is empty.
+
+```php
+$user = Auth::user();
+echo $user->name;
+```
+
+The global helper `user()` is an alias for `Auth::user()`:
+
+```php
+$profile = user();
+```
+
+### `Auth::id()`
+
+Returns the primary key of the authenticated user (AuthDB) or the username (AuthPAM) without loading the full model.
+
+```php
+$userId = Auth::id();
+```
+
+### `Auth::token()`
+
+Returns the `AccessToken` instance that was passed to `Auth::login()`, or `null` if the session was created without a token.
+
+```php
+$token = Auth::token();
+```
+
+## Session-based auth
+
+The default `web` guard stores the user's primary key in the PHP session under the key configured in `session.id_user` (default: `"auth"`). This key is read back on every request by `AuthDB::_user()` to reload the user model.
+
+```php
+// Typical web login controller action
+public function login($request) {
+    $ok = Auth::attempt([
+        'email'    => $request->post('email'),
+        'password' => $request->post('password'),
+    ]);
+
+    if (!$ok) {
+        return back();
+    }
+
+    return redirect(route('home'));
+}
+
+// Logout
+public function logout($request) {
+    Auth::logout();
+    return redirect(route('login'));
+}
+```
+
+## Token-based auth (API)
+
+Use the `HasApiTokens` trait on your `User` model to enable bearer-token authentication.
+
+### Adding the trait
+
+```php app/Models/User.php
+<?php
+
+namespace app\Models;
+
+use libs\DB\Model;
+use libs\Auth\HasApiTokens;
+
+class User extends Model {
+    use HasApiTokens;
+}
+```
+
+### Creating a token
+
+`createToken($name)` generates a cryptographically random token, saves an `AccessToken` record (table: `access_token`), and returns the model. The plain token is stored in `$token->token`.
+
+```php
+$user  = Auth::user();
+$token = $user->createToken('mobile-app');
+
+return response()->json([
+    'token' => $token->token,
+]);
+```
+
+<Note>
+  Tokens expire after one year by default (`expire_at = now + 1 year`). The `AccessToken` model exposes `hasExpired()` to check validity.
+</Note>
+
+### Retrieving and checking tokens
+
+```php
+// All tokens for the user
+$tokens = $user->tokens();
+
+// A single token by name
+$token = $user->token('mobile-app');
+
+// Check whether a named token exists
+$user->hasToken('mobile-app');  // bool
+
+// Check a token's ability
+$user->tokenCan('mobile-app', 'read:orders');  // bool
+
+// List a token's abilities
+$abilities = $user->tokenAbilities('mobile-app');  // array
+```
+
+### Revoking tokens
+
+```php
+// Revoke a single token by name
+$user->deleteToken('mobile-app');
+
+// Revoke all tokens
+$user->deleteTokens();
+```
+
+### Authenticating an incoming API request
+
+Extract the bearer token from the `Authorization` header and look up the corresponding user manually:
+
+```php
+$rawToken = $request->bearerToken(); // from libs\HTTP\Request
+
+$tokenModel = AccessToken::find(function ($find) use ($rawToken) {
+    $find->where('token', $rawToken);
+});
+
+if (!$tokenModel || $tokenModel->hasExpired()) {
+    abort(401);
+}
+
+$user = $tokenModel->tokenable(); // returns the related User model
+Auth::login($user, $tokenModel);
+```
+
+## `AccessToken` model
+
+The `AccessToken` model (`libs/Auth/Models/AccessToken.php`) maps to the `access_token` table.
+
+| Method | Description |
+|---|---|
+| `tokenable()` | Returns the related user model by resolving `type_tokenable` and `id_tokenable` |
+| `hasExpired()` | Returns `true` if `expire_at` is in the past |
+| `can($ability)` | Returns `true` if the token's abilities include `"*"` or the given ability string |

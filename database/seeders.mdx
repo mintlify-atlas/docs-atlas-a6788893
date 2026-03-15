@@ -1,0 +1,142 @@
+---
+title: "Seeders"
+description: "Populate your database with test or initial data using seeder classes."
+---
+
+Seeders let you fill your database tables with data — useful for development fixtures or initial production records such as roles, permissions, or an admin user. Seeders live in `database/seeders/` and the `DatabaseSeeder` class is the entry point the CLI calls.
+
+## Creating a seeder
+
+Run the `new seeder` command with the seeder class name:
+
+```bash
+php manager new seeder PostSeeder
+```
+
+This creates `database/seeders/PostSeeder.php` from the template:
+
+```php
+<?php
+
+namespace database\seeders;
+
+use libs\DB\Seeder;
+use app\Models\Post;
+
+class PostSeeder extends Seeder {
+
+    public function run() {
+        Post::create([
+            // ...
+        ]);
+    }
+
+}
+```
+
+<Note>
+  The generated file imports a model whose name is derived from the seeder name. Adjust the `use` statement if your model lives in a different namespace or has a different name.
+</Note>
+
+## DatabaseSeeder — the entry point
+
+`database/seeders/DatabaseSeeder.php` is the root seeder. The CLI runs `DatabaseSeeder::run()` and that method is responsible for calling any other seeders you want to execute.
+
+Register your seeders by passing their fully-qualified class names to `$this->call()`:
+
+```php database/seeders/DatabaseSeeder.php
+<?php
+
+namespace database\seeders;
+
+use libs\DB\Seeder;
+
+class DatabaseSeeder extends Seeder {
+
+    public function run() {
+        $this->call([
+            \database\seeders\RoleSeeder::class,
+            \database\seeders\UserSeeder::class,
+            \database\seeders\PostSeeder::class,
+        ]);
+    }
+
+}
+```
+
+`call()` instantiates each class in order and calls its `run()` method, logging each seeder name to the console.
+
+## Running seeders
+
+<Steps>
+  <Step title="Run all seeders">
+    Runs `DatabaseSeeder::run()`, which calls all registered seeders in sequence:
+
+    ```bash
+    php manager seeder
+    ```
+  </Step>
+  <Step title="Run a specific seeder">
+    Pass the fully-qualified class name to run a single seeder without going through `DatabaseSeeder`:
+
+    ```bash
+    php manager seeder "database\seeders\UserSeeder"
+    ```
+  </Step>
+</Steps>
+
+## Generating fake data with Faker
+
+The `Seeder` base class extends `Faker`, which wraps [FakerPHP](https://fakerphp.org). A pre-configured `$this->faker` instance is available in every seeder. You can also access faker properties directly on `$this`:
+
+```php
+$this->faker->name      // e.g. "John Doe"
+$this->faker->email     // e.g. "john@example.com"
+$this->faker->text(100) // random paragraph, max 100 chars
+
+// Shorthand — accessed directly on $this via __get
+$this->name
+$this->email
+```
+
+The faker locale is configured via `faker_locale` in your app config.
+
+## A full seeder example
+
+The following seeder creates a fixed admin account and then generates 10 random users:
+
+```php database/seeders/UserSeeder.php
+<?php
+
+namespace database\seeders;
+
+use libs\DB\Seeder;
+use libs\Middle\Secure;
+use app\Models\User;
+
+class UserSeeder extends Seeder {
+
+    public function run() {
+        // Fixed admin account
+        User::create([
+            'name'     => 'admin',
+            'email'    => 'admin@example.com',
+            'password' => Secure::encodePassword('secret'),
+        ]);
+
+        // 10 random users
+        for ($i = 0; $i < 10; $i++) {
+            User::create([
+                'name'     => $this->faker->name,
+                'email'    => $this->faker->email,
+                'password' => Secure::encodePassword('password'),
+            ]);
+        }
+    }
+
+}
+```
+
+<Tip>
+  Use `Model::create()` inside seeders. It respects the model's `$fillable` guard and automatically sets `created_at`.
+</Tip>

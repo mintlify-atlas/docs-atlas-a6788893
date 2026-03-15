@@ -1,0 +1,125 @@
+---
+title: "Database"
+description: "Configure and interact with MySQL databases using PDO, raw queries, transactions, and the query builder."
+---
+
+MVC PHP connects to MySQL via PDO. All database interactions — raw queries, the query builder, migrations, and seeders — share a single PDO connection managed by the `DB` class.
+
+## Configuration
+
+Database credentials are loaded from your `config.env` file. The `config/database.php` file maps those environment variables to the connection settings:
+
+```php config/database.php
+<?php
+
+return [
+    'host'     => env('DB_HOST'),
+    'user'     => env('DB_USER'),
+    'password' => env('DB_PASSWORD'),
+    'database' => env('DB_DATABASE'),
+    'port'     => env('DB_PORT'),
+    'engine'   => 'InnoDB',
+    'charset'  => 'utf8mb4',
+];
+```
+
+Set the corresponding values in your `config.env`:
+
+```ini config.env
+DB_HOST=127.0.0.1
+DB_USER=root
+DB_PASSWORD=secret
+DB_DATABASE=my_app
+DB_PORT=3306
+```
+
+<Note>
+  The `engine` and `charset` values are used by the schema builder when creating tables. They default to `InnoDB` and `utf8mb4`.
+</Note>
+
+## DB class
+
+The `DB` class is the entry point for all database operations. It extends `\PDO` and implements the Singleton pattern so your application maintains exactly one connection.
+
+### `DB::singleton()`
+
+Returns the shared PDO instance, creating it on the first call.
+
+```php
+$pdo = DB::singleton();
+```
+
+If the database does not exist yet and the call is made from the CLI, the framework will prompt you to create it.
+
+### `DB::table($name)`
+
+Returns a `Table` query builder instance scoped to the given table name.
+
+```php
+$users = DB::table('user')->select()->get();
+```
+
+See [Query Builder](/database/query-builder) for the full API.
+
+### `DB::execute($sql, $params)`
+
+Prepares and executes a raw SQL statement. Bind values by passing an array of parameters.
+
+```php
+$query = DB::execute('SELECT * FROM user WHERE id = :id', ['id' => 1]);
+$row = $query->fetch(\PDO::FETCH_ASSOC);
+```
+
+Parameters are bound as named placeholders (`:name`) or positional placeholders (`?`). On failure the framework calls the global `exception()` handler.
+
+### `DB::transaction($closure)`
+
+Wraps a set of queries in a database transaction. The transaction is committed automatically when the closure returns without throwing. If an exception is thrown, the transaction rolls back and the method returns `false`.
+
+```php
+$success = DB::transation(function ($db) {
+    DB::table('orders')->insert([
+        'user_id' => 1,
+        'total'   => 99.99,
+    ]);
+
+    DB::table('inventory')->where('product_id', 5)->update([
+        'stock' => DB::flat('stock - 1'),
+    ])->execute();
+});
+
+if (!$success) {
+    // handle rollback
+}
+```
+
+You can also pass an array of `['sql' => ..., 'params' => ...]` maps instead of a closure:
+
+```php
+DB::transation([
+    ['sql' => 'UPDATE accounts SET balance = balance - ? WHERE id = ?', 'params' => [100, 1]],
+    ['sql' => 'UPDATE accounts SET balance = balance + ? WHERE id = ?', 'params' => [100, 2]],
+]);
+```
+
+<Warning>
+  The method name is `transation` (one 's'), matching the source code exactly.
+</Warning>
+
+### `DB::flat($value)`
+
+Wraps a raw SQL expression so it is injected into queries without quoting or parameter binding.
+
+```php
+// Use a SQL function as a default value
+DB::flat('CURRENT_TIMESTAMP');
+
+// Use a SQL expression in an update
+DB::table('posts')->where('id', 1)->update([
+    'views' => DB::flat('views + 1'),
+])->execute();
+```
+
+<Warning>
+  Never pass untrusted user input to `DB::flat()`. The value is written directly into the SQL string without escaping.
+</Warning>

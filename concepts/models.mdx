@@ -1,0 +1,316 @@
+---
+title: Models
+description: Interact with database tables through active-record style Model classes with built-in querying, relationships, and pagination.
+---
+
+Models represent database tables and provide an active-record interface for querying, inserting, updating, and deleting records. Every model extends `libs\DB\Model`.
+
+## Creating a model
+
+Generate a model with the `php manager` CLI:
+
+```bash
+php manager new model User
+```
+
+This creates `app/Models/User.php` from the built-in template:
+
+```php
+<?php
+
+namespace app\Models;
+
+use libs\DB\Model;
+
+class User extends Model
+{
+    protected $table = "user";
+    protected $fillable = [
+
+    ];
+}
+```
+
+Edit `$table` to match your database table name and list the assignable columns in `$fillable`.
+
+## Model properties
+
+<AccordionGroup>
+  <Accordion title="$table">
+    The database table name the model maps to.
+
+    ```php
+    protected $table = 'users';
+    ```
+  </Accordion>
+
+  <Accordion title="$primary_key">
+    The primary key column name. Defaults to `'id'`.
+
+    ```php
+    protected $primary_key = 'id';
+    ```
+  </Accordion>
+
+  <Accordion title="$fillable">
+    Columns that may be set via `create()` or `save()`. The primary key is automatically included.
+
+    ```php
+    protected $fillable = ['name', 'email', 'role_id'];
+    ```
+  </Accordion>
+
+  <Accordion title="$hidden">
+    Columns removed from the model instance after retrieval. Useful for passwords or tokens.
+
+    ```php
+    protected $hidden = ['password', 'remember_token'];
+    ```
+  </Accordion>
+
+  <Accordion title="$visible">
+    Columns that override `$hidden` — a column listed in both will be kept.
+
+    ```php
+    protected $visible = ['password']; // keep even if in $hidden
+    ```
+  </Accordion>
+
+  <Accordion title="$busable">
+    Columns searched by the `search()` method. Defaults to `$fillable` when `null`.
+
+    ```php
+    protected $busable = ['name', 'email'];
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Querying records
+
+### find()
+
+Fetch a single record by primary key (or a custom column).
+
+```php
+// By primary key
+$user = User::find(1);
+
+// By a specific column
+$user = User::find('admin@example.com', 'email');
+
+// With a closure for complex conditions
+$user = User::find(function ($query) {
+    $query->where('email', 'admin@example.com');
+});
+
+// Return multiple results with an array as the third argument
+$users = User::find('active', 'status', []);
+```
+
+### all()
+
+Fetch every record in the table.
+
+```php
+$users = User::all();
+```
+
+### where()
+
+Chain query constraints. Returns a query builder that you must terminate with `->get()` or `->first()`.
+
+```php
+$admins = User::where('role', 'admin')->get();
+$user   = User::where('email', 'hello@example.com')->first();
+```
+
+### search()
+
+Full-text `LIKE` search across all `$busable` columns joined with `OR`.
+
+```php
+$results = User::search('alice')->get();
+```
+
+### random()
+
+Fetch one or more random records.
+
+```php
+$one   = User::random();    // single model instance
+$five  = User::random(5);   // array of 5 instances
+```
+
+### paginate()
+
+Return a `Paginator` instance with data sliced to the requested page.
+
+```php
+$paginator = User::paginate(10, $request->page ?? 1);
+
+// Access results
+$paginator->data;            // array of model instances
+$paginator->current_page;    // current page number
+$paginator->total_pages;     // total pages
+$paginator->total_results;   // total row count
+$paginator->results_per_page;
+$paginator->links;           // array of link objects
+$paginator->info;            // localised summary string
+```
+
+Pass a closure as the first argument to add constraints before paginating:
+
+```php
+$paginator = User::paginate(
+    function ($query) {
+        $query->where('active', 1);
+    },
+    10,
+    $request->page ?? 1
+);
+```
+
+See [Pagination](#pagination) below for the full `Paginator` API.
+
+## Creating records
+
+### create()
+
+Insert a new row and return the populated model instance. Only columns listed in `$fillable` are written.
+
+```php
+$user = User::create([
+    'name'  => 'Alice',
+    'email' => 'alice@example.com',
+]);
+
+echo $user->id; // auto-incremented ID
+```
+
+## Saving and updating
+
+### save()
+
+Persist the current model state. Inserts a new row if the primary key is absent or not found in the database; otherwise updates.
+
+```php
+$user = User::find(1);
+$user->name = 'Alice Updated';
+$user->save();
+```
+
+On insert, `created_at` is set automatically. On update, `updated_at` is refreshed.
+
+### update()
+
+Update only the provided columns on an existing record.
+
+```php
+$user = User::find(1);
+$user->update(['name' => 'Bob']);
+```
+
+## Deleting records
+
+### delete()
+
+Delete the record corresponding to the current model instance.
+
+```php
+$user = User::find(1);
+$user->delete();
+```
+
+## Relationships
+
+Relationships are defined as methods on the model and resolve lazily through `__get`.
+
+### hasOne()
+
+A one-to-one relationship: this model owns one record in another table.
+
+```php
+public function profile()
+{
+    // hasOne(relatedModel, foreign_key_on_this_table, primary_key_on_related)
+    return $this->hasOne(Profile::class, 'user_id');
+}
+
+$profile = $user->profile; // single model instance
+```
+
+### hasMany()
+
+A one-to-many relationship: this model has many records in another table.
+
+```php
+public function posts()
+{
+    // hasMany(relatedModel, foreign_key_on_related, primary_key_on_this)
+    return $this->hasMany(Post::class, 'user_id');
+}
+
+$posts = $user->posts; // array of model instances
+```
+
+### manyToMany()
+
+A many-to-many relationship through a pivot table.
+
+```php
+public function roles()
+{
+    // manyToMany(relatedModel, pivotModel, pivot_fk_for_this, pivot_fk_for_related)
+    return $this->manyToMany(Role::class, RoleUser::class, 'user_id', 'role_id');
+}
+
+$roles = $user->roles; // array of model instances
+```
+
+The returned `Relation` object exposes helpers for the pivot table:
+
+```php
+$user->roles()->attach([1, 2]);      // insert pivot rows
+$user->roles()->detach([2]);         // remove pivot rows
+$user->roles()->sync([1, 3]);        // replace pivot rows (transactional)
+$user->roles()->exists(1);           // check if pivot row exists
+$user->roles()->withPivot('expires_at'); // include pivot columns
+```
+
+## Eager loading
+
+Call `with()` to load relationship data alongside the primary query and avoid N+1 queries.
+
+```php
+$users = User::with('profile', 'posts')->get();
+
+// Nested relationships use dot notation
+$users = User::with('posts.comments')->get();
+```
+
+After calling `with()`, the related data is available as a property on each model instance without triggering additional queries.
+
+## Pagination
+
+The `paginate()` static method returns a `libs\DB\Paginator` instance with these public properties:
+
+| Property | Type | Description |
+|---|---|---|
+| `data` | array | Model instances for the current page |
+| `results_per_page` | int | Rows per page |
+| `current_page` | int | Active page number |
+| `total_pages` | int | Total page count |
+| `total_results` | int | Total row count across all pages |
+| `links` | array | Navigation link objects (`label`, `value`, `active`) |
+| `info` | string | Localised summary (uses `pagination.*` lang keys) |
+
+```php
+$paginator = User::paginate(15, $request->page ?? 1);
+
+foreach ($paginator->data as $user) {
+    echo $user->name;
+}
+
+// Pass to the view for rendering pagination controls
+return view('users.index', ['paginator' => $paginator]);
+```

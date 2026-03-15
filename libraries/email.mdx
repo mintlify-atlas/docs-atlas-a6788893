@@ -1,0 +1,130 @@
+---
+title: 'Email'
+description: 'Send HTML emails via SMTP using the PHPMailer-backed Email library.'
+---
+
+The `Email` class (`libs/Middle/Email.php`) wraps [PHPMailer](https://github.com/PHPMailer/PHPMailer) and reads all SMTP credentials from `config/email.php`, which in turn reads from `config.env`.
+
+## Configuration
+
+<Steps>
+  <Step title="Set environment variables">
+
+    Add the following keys to your `config.env` file:
+
+    ```ini config.env
+    EMAIL_HOST=smtp.example.com
+    EMAIL_PORT=587
+    EMAIL_USERNAME=user@example.com
+    EMAIL_PASSWORD=secret
+    EMAIL_FROM=noreply@example.com
+    ```
+
+  </Step>
+  <Step title="Review config/email.php">
+
+    ```php config/email.php
+    <?php
+
+    return [
+        'host'     => env('EMAIL_HOST'),
+        'port'     => env('EMAIL_PORT'),
+        'username' => env('EMAIL_USERNAME'),
+        'password' => env('EMAIL_PASSWORD'),
+        'from'     => env('EMAIL_FROM'),
+    ];
+    ```
+
+    | Key | Description |
+    |---|---|
+    | `host` | SMTP server hostname |
+    | `port` | SMTP port (587 for STARTTLS, 465 for SSL) |
+    | `username` | SMTP authentication username |
+    | `password` | SMTP authentication password |
+    | `from` | Sender address shown in the `From` header |
+
+  </Step>
+</Steps>
+
+## Sending an email
+
+Use the static `Email::send()` method:
+
+```php
+use libs\Middle\Email;
+
+$sent = Email::send(
+    'recipient@example.com', // recipient address
+    'My Application',        // sender display name ("From" label)
+    'Welcome to My App',     // email subject
+    '<h1>Hello!</h1><p>Thanks for signing up.</p>' // HTML body
+);
+
+if (!$sent) {
+    // Handle failure — Email::send() returns false on any PHPMailer exception
+}
+```
+
+### Method signature
+
+```php
+Email::send(string $email, string $title, string $subject, string $body): bool
+```
+
+| Parameter | Type | Description |
+|---|---|---|
+| `$email` | `string` | Recipient email address (`addAddress`) |
+| `$title` | `string` | Sender display name used in the `From` header |
+| `$subject` | `string` | Email subject line |
+| `$body` | `string` | HTML body (`isHTML(true)` is set automatically) |
+
+`Email::send()` returns `true` on success and `false` on any exception. Output buffering is used internally to suppress PHPMailer's SMTP debug output from leaking into the HTTP response.
+
+## How it works
+
+Internally `Email::send()` configures PHPMailer as follows:
+
+```php
+$mail->isSMTP();
+$mail->Host       = Config::email('host');
+$mail->SMTPAuth   = true;
+$mail->Username   = Config::email('username');
+$mail->Password   = Config::email('password');
+$mail->SMTPSecure = PHPMailer::ENCRYPTION_STARTTLS;
+$mail->Port       = Config::email('port');
+$mail->setFrom(Config::email('from'), $title);
+$mail->addAddress($email);
+$mail->isHTML(true);
+$mail->Subject = $subject;
+$mail->Body    = utf8_encode($body);
+```
+
+<Note>
+  The library always uses `ENCRYPTION_STARTTLS`. If your SMTP provider requires implicit SSL on port 465, modify `libs/Middle/Email.php` to use `PHPMailer::ENCRYPTION_SMTPS` instead.
+</Note>
+
+## Plain text fallback
+
+The current `Email::send()` implementation sends an HTML-only body. PHPMailer also supports a plain-text alternative via `$mail->AltBody`. To add a plain-text fallback, extend or modify the class:
+
+```php
+// Extended usage example — modify libs/Middle/Email.php as needed
+$mail->AltBody = strip_tags($body);
+```
+
+## Example: password reset email
+
+```php
+$user  = User::find($id);
+$token = $user->createToken('password-reset')->token;
+$link  = url('/reset-password?token=' . $token);
+
+$body = '
+<p>Hello ' . htmlspecialchars($user->name) . ',</p>
+<p>Click the link below to reset your password:</p>
+<p><a href="' . $link . '">' . $link . '</a></p>
+<p>This link expires in one year.</p>
+';
+
+Email::send($user->email, 'My Application', 'Reset your password', $body);
+```

@@ -1,80 +1,194 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: Quickstart
+description: Get a MVC PHP application running from scratch in under ten minutes.
 ---
 
-## Get started in three steps
+This guide walks you through cloning the framework, installing dependencies, configuring your environment, and serving your first request.
 
-Get your documentation site running locally and make your first customization.
+## Prerequisites
 
-### Step 1: Set up your local environment
+Before you begin, make sure you have the following installed:
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+| Requirement | Version |
+|---|---|
+| PHP | ≤ 8.1 |
+| Composer | 2.x |
+| MySQL | 5.7+ / 8.x |
 
-### Step 2: Deploy your changes
+<Tip>The framework requires PHP extensions `pdo`, `pdo_mysql`, `gd`, and `zip`. These are bundled in most PHP distributions and in the provided Docker image.</Tip>
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+## Installation
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+<Steps>
+  <Step title="Clone the repository">
+    Clone the MVC PHP repository from GitHub:
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    ```bash
+    git clone https://github.com/dogiloki/mvc-php.git
+    cd mvc-php
+    ```
+  </Step>
 
-### Step 3: Go live
+  <Step title="Install dependencies">
+    Install all PHP dependencies with Composer:
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    ```bash
+    composer install
+    ```
+
+    This installs the packages declared in `composer.json`, including Guzzle, PHPMailer, Intervention Image, FakerPHP, and others.
+  </Step>
+
+  <Step title="Create your environment file">
+    Copy the example environment file and fill in your values:
+
+    ```bash
+    cp config.env.example config.env
+    ```
+
+    Open `config.env` and set your values:
+
+    ```ini
+    APP_NAME=localhost
+    APP_KEY=your-secret-key-here
+    APP_HOST=localhost
+    APP_DEBUG=true
+
+    DB_HOST=localhost
+    DB_PORT=3306
+    DB_USER=root
+    DB_PASSWORD=
+    DB_DATABASE=mvc_php
+
+    SOCKET_HOST=localhost
+    SOCKET_PORT=3000
+
+    EMAIL_HOST=smtp.gmail.com
+    EMAIL_PORT=587
+    EMAIL_USERNAME=
+    EMAIL_PASSWORD=
+    EMAIL_FROM=
+    ```
+
+    <Warning>Set `APP_DEBUG=false` in production. Debug mode exposes stack traces and internal paths in the browser.</Warning>
+  </Step>
+
+  <Step title="Create initial directories and files">
+    Run the `create` command to scaffold the required storage directories and generate `config.env` if it doesn't exist:
+
+    ```bash
+    php manager create
+    ```
+
+    This reads the `create` section of `config/filesystem.php` and creates any configured folders and files.
+  </Step>
+
+  <Step title="Run database migrations">
+    Apply all migration files located in `database/migrations/`:
+
+    ```bash
+    php manager migrate
+    ```
+
+    To roll back the last batch of migrations, pass the `rollback` argument:
+
+    ```bash
+    php manager migrate rollback
+    ```
+
+    <Note>Make sure your database exists and your `DB_*` environment variables are correct before running migrations.</Note>
+  </Step>
+
+  <Step title="Start the development server">
+    Start PHP's built-in web server pointed at the `public/` directory:
+
+    ```bash
+    php manager server
+    ```
+
+    By default the server listens on `http://127.0.0.1:8000`. Pass an optional port number to change it:
+
+    ```bash
+    php manager server 9000
+    ```
+
+    Open your browser and navigate to `http://127.0.0.1:8000`.
+  </Step>
+</Steps>
+
+## Your first route
+
+Routes are defined in `routes/web.php`. The file uses the `Route` facade from `libs\Router\Route`.
+
+Here is the default route that ships with the framework:
+
+```php
+<?php
+
+use libs\Router\Route;
+
+Route::get('/', function () {
+    return view('home');
+})->name('home');
+```
+
+Add a "Hello World" route below it:
+
+```php
+Route::get('/hello', function () {
+    return json(['message' => 'Hello, World!']);
+});
+```
+
+Visit `http://127.0.0.1:8000/hello` and you will see:
+
+```json
+{"message": "Hello, World!"}
+```
+
+## Your first controller
+
+Instead of closures, you can delegate route handling to a controller. Generate one with the CLI:
+
+```bash
+php manager new controller HelloController
+```
+
+This creates `app/Controllers/HelloController.php`. Open it and add an action method:
+
+```php
+<?php
+
+namespace app\Controllers;
+
+class HelloController
+{
+    public function index()
+    {
+        return json(['message' => 'Hello from a controller!']);
+    }
+}
+```
+
+Then point a route at it in `routes/web.php`:
+
+```php
+Route::get('/hello', [app\Controllers\HelloController::class, 'index']);
+```
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Routing" icon="route" href="/concepts/routing">
+    Named routes, route groups, URL parameters, and API routes.
+  </Card>
+  <Card title="Controllers" icon="layer-group" href="/concepts/controllers">
+    Organise your request handling logic into controller classes.
+  </Card>
+  <Card title="Models & ORM" icon="database" href="/concepts/models">
+    Query your database with the Eloquent-inspired active-record ORM.
+  </Card>
+  <Card title="CLI commands" icon="terminal" href="/cli/commands">
+    Scaffold any component type with a single `php manager new` command.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>
